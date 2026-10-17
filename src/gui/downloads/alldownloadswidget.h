@@ -24,6 +24,7 @@ public:
 
 private:
     void refreshDetails();
+    void showContextMenu(const QPoint &pos);
 
     DownloadsView *m_view = nullptr;
     DownloadDetailsPanel *m_details = nullptr;

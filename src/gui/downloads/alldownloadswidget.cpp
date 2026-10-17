@@ -5,6 +5,9 @@
 #include <QSplitter>
 #include <QVBoxLayout>
 
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QMenu>
 #include <QPointer>
 #include <QShortcut>
 
@@ -16,10 +19,13 @@
 #include "alldownloadsmodel.h"
 #include "base/path.h"
 #include "downloaddeletion.h"
+#include "gui/uithememanager.h"
 #include "gui/utils.h"
 #include "downloaddetailspanel.h"
 #include "downloadprogressdelegate.h"
 #include "downloadsview.h"
+
+using namespace Qt::Literals::StringLiterals;
 
 AllDownloadsWidget::AllDownloadsWidget(QWidget *parent)
     : QWidget(parent)
@@ -38,6 +44,9 @@ AllDownloadsWidget::AllDownloadsWidget(QWidget *parent)
     connect(deleteHotkey, &QShortcut::activated, this, [this] { removeSelected(false); });
     const auto *permDeleteHotkey = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Delete), m_view, nullptr, nullptr, Qt::WidgetShortcut);
     connect(permDeleteHotkey, &QShortcut::activated, this, [this] { removeSelected(true); });
+
+    m_view->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_view, &QWidget::customContextMenuRequested, this, &AllDownloadsWidget::showContextMenu);
 
     m_details = new DownloadDetailsPanel(this);
     layout->addWidget(DownloadDetailsPanel::createSplitter(m_view, m_details, this), 1);
@@ -142,4 +151,53 @@ void AllDownloadsWidget::openSelectedFolder()
         else if (const Download::MediaDownload *d = m_model->mediaForRow(idx.row()))
             Utils::Gui::openPath(d->contentPath().isEmpty() ? d->savePath() : d->contentPath());
     }
+}
+
+void AllDownloadsWidget::showContextMenu(const QPoint &pos)
+{
+    bool anyActive = false;
+    bool anyResumable = false;
+    QStringList names;
+    QStringList paths;
+    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
+    {
+        if (const BitTorrent::Torrent *t = m_model->torrentForRow(idx.row()))
+        {
+            anyResumable = anyResumable || t->isStopped();
+            anyActive = anyActive || !t->isStopped();
+            names.append(t->name());
+            paths.append(t->contentPath().toString());
+        }
+        else if (const Download::MediaDownload *d = m_model->mediaForRow(idx.row()))
+        {
+            anyActive = anyActive || !d->isFinished();
+            anyResumable = anyResumable || (d->state() == Download::DownloadState::Stopped)
+                    || (d->state() == Download::DownloadState::Errored);
+            names.append(d->name());
+            paths.append((d->contentPath().isEmpty() ? d->savePath() : d->contentPath()).toString());
+        }
+    }
+    if (names.isEmpty())
+        return;
+
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    auto *theme = UIThemeManager::instance();
+
+    if (anyResumable)
+        menu->addAction(theme->getIcon(u"torrent-start"_s, u"media-playback-start"_s), tr("&Start"), this, &AllDownloadsWidget::startSelected);
+    if (anyActive)
+        menu->addAction(theme->getIcon(u"torrent-stop"_s, u"media-playback-pause"_s), tr("Sto&p"), this, &AllDownloadsWidget::stopSelected);
+    menu->addSeparator();
+    menu->addAction(theme->getIcon(u"list-remove"_s), tr("&Remove"), this, [this] { removeSelected(false); });
+    menu->addSeparator();
+
+    auto *copyMenu = menu->addMenu(theme->getIcon(u"edit-copy"_s), tr("Cop&y"));
+    copyMenu->addAction(theme->getIcon(u"name"_s, u"edit-copy"_s), tr("&Name"), this
+        , [names] { QGuiApplication::clipboard()->setText(names.join(u'\n')); });
+    copyMenu->addAction(theme->getIcon(u"directory"_s, u"edit-copy"_s), tr("Content &Path"), this
+        , [paths] { QGuiApplication::clipboard()->setText(paths.join(u'\n')); });
+
+    menu->addAction(theme->getIcon(u"directory"_s), tr("Open destination &folder"), this, &AllDownloadsWidget::openSelectedFolder);
+    menu->popup(m_view->viewport()->mapToGlobal(pos));
 }
