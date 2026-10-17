@@ -14,6 +14,7 @@
 
 #include "base/downloads/mediadownloadmanager.h"
 #include "base/path.h"
+#include "mediaformatpresets.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -38,28 +39,6 @@ namespace
                 edit->setText(picked);
         });
         return container;
-    }
-
-    struct QualityPreset
-    {
-        const char *label;
-        QString format;
-    };
-
-    // The last entry ("Custom") uses the free-form format string.
-    const QList<QualityPreset> &qualityPresets()
-    {
-        static const QList<QualityPreset> presets {
-            {QT_TRANSLATE_NOOP("MediaDownloadOptionsPage", "Best available"), {}},
-            {QT_TRANSLATE_NOOP("MediaDownloadOptionsPage", "Up to 2160p (4K)"), u"bv*[height<=2160]+ba/b[height<=2160]/b"_s},
-            {QT_TRANSLATE_NOOP("MediaDownloadOptionsPage", "Up to 1440p"), u"bv*[height<=1440]+ba/b[height<=1440]/b"_s},
-            {QT_TRANSLATE_NOOP("MediaDownloadOptionsPage", "Up to 1080p"), u"bv*[height<=1080]+ba/b[height<=1080]/b"_s},
-            {QT_TRANSLATE_NOOP("MediaDownloadOptionsPage", "Up to 720p"), u"bv*[height<=720]+ba/b[height<=720]/b"_s},
-            {QT_TRANSLATE_NOOP("MediaDownloadOptionsPage", "Up to 480p"), u"bv*[height<=480]+ba/b[height<=480]/b"_s},
-            {QT_TRANSLATE_NOOP("MediaDownloadOptionsPage", "Audio only"), u"ba/b"_s},
-            {QT_TRANSLATE_NOOP("MediaDownloadOptionsPage", "Custom"), {}}
-        };
-        return presets;
     }
 }
 
@@ -97,9 +76,11 @@ MediaDownloadOptionsPage::MediaDownloadOptionsPage(QWidget *parent)
     // --- Quality
     QFormLayout *quality = addGroup(tr("Quality"));
     m_qualityCombo = new QComboBox(this);
-    for (const QualityPreset &preset : qualityPresets())
-        m_qualityCombo->addItem(tr(preset.label));
+    for (const MediaFormatPreset &preset : mediaFormatPresets())
+        m_qualityCombo->addItem(MediaFormatPreset::tr(preset.label));
     quality->addRow(tr("Video quality:"), m_qualityCombo);
+    m_showAddDialog = new QCheckBox(tr("Show the formats and let me choose when adding a link"), this);
+    quality->addRow(m_showAddDialog);
     m_customFormatEdit = new QLineEdit(this);
     m_customFormatEdit->setPlaceholderText(u"bestvideo+bestaudio/best"_s);
     m_customFormatEdit->setToolTip(tr("Passed to yt-dlp's -f option."));
@@ -179,7 +160,7 @@ MediaDownloadOptionsPage::MediaDownloadOptionsPage(QWidget *parent)
     for (QWidget *w : {static_cast<QWidget *>(m_enginePathEdit), static_cast<QWidget *>(m_ffmpegPathEdit)
             , static_cast<QWidget *>(m_useTorrentFolders), static_cast<QWidget *>(m_downloadFolderEdit)
             , static_cast<QWidget *>(m_tempFolderEdit), static_cast<QWidget *>(m_filenameTemplateEdit)
-            , static_cast<QWidget *>(m_qualityCombo), static_cast<QWidget *>(m_customFormatEdit)
+            , static_cast<QWidget *>(m_qualityCombo), static_cast<QWidget *>(m_showAddDialog), static_cast<QWidget *>(m_customFormatEdit)
             , static_cast<QWidget *>(m_mergeFormatCombo), static_cast<QWidget *>(m_extractAudio)
             , static_cast<QWidget *>(m_audioFormatCombo), static_cast<QWidget *>(m_writeSubs)
             , static_cast<QWidget *>(m_writeAutoSubs), static_cast<QWidget *>(m_subLangsEdit)
@@ -212,7 +193,7 @@ void MediaDownloadOptionsPage::updateEnabledState()
     m_downloadFolderEdit->parentWidget()->setEnabled(!useTorrent);
     m_tempFolderEdit->parentWidget()->setEnabled(!useTorrent);
 
-    const bool custom = (m_qualityCombo->currentIndex() == (qualityPresets().size() - 1));
+    const bool custom = (m_qualityCombo->currentIndex() == (mediaFormatPresets().size() - 1));
     m_customFormatEdit->setEnabled(custom);
 
     const bool audioOnly = m_extractAudio->isChecked();
@@ -239,7 +220,7 @@ void MediaDownloadOptionsPage::load()
 
     // Map the stored format onto a preset, falling back to "Custom".
     const QString format = manager->defaultFormat();
-    const QList<QualityPreset> &presets = qualityPresets();
+    const QList<MediaFormatPreset> &presets = mediaFormatPresets();
     int presetIndex = static_cast<int>(presets.size() - 1);
     for (int i = 0; i < (presets.size() - 1); ++i)
     {
@@ -272,6 +253,7 @@ void MediaDownloadOptionsPage::load()
     m_fragmentsSpin->setValue(o.concurrentFragments);
     m_cookiesCombo->setCurrentIndex(std::max(0, m_cookiesCombo->findData(o.cookiesFromBrowser)));
     m_extraArgsEdit->setText(o.extraArguments);
+    m_showAddDialog->setChecked(o.showAddDialog);
 
     updateEnabledState();
 }
@@ -296,8 +278,8 @@ void MediaDownloadOptionsPage::save() const
     }
 
     const int presetIndex = m_qualityCombo->currentIndex();
-    const bool custom = (presetIndex == (qualityPresets().size() - 1));
-    manager->setDefaultFormat(custom ? m_customFormatEdit->text().trimmed() : qualityPresets().value(presetIndex).format);
+    const bool custom = (presetIndex == (mediaFormatPresets().size() - 1));
+    manager->setDefaultFormat(custom ? m_customFormatEdit->text().trimmed() : mediaFormatPresets().value(presetIndex).format);
 
     Download::MediaDownloadOptions o;
     o.ffmpegPath = Path(m_ffmpegPathEdit->text().trimmed());
@@ -319,5 +301,6 @@ void MediaDownloadOptionsPage::save() const
     o.concurrentFragments = m_fragmentsSpin->value();
     o.cookiesFromBrowser = m_cookiesCombo->currentData().toString();
     o.extraArguments = m_extraArgsEdit->text().trimmed();
+    o.showAddDialog = m_showAddDialog->isChecked();
     manager->setOptions(o);
 }

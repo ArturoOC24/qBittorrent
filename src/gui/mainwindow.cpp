@@ -125,6 +125,7 @@
 #include "downloads/mediadownloadswidget.h"
 #ifdef ENABLE_MEDIADL
 #include "base/downloads/mediadownloadmanager.h"
+#include "downloads/mediaadddialog.h"
 #endif
 #endif
 #include "transferlistmodel.h"
@@ -2299,7 +2300,16 @@ void MainWindow::downloadFromURLList(const QStringList &urlList)
         {
             if (mediaManager->isEngineAvailable())
             {
-                mediaManager->addDownload(url);
+                if (mediaManager->options().showAddDialog)
+                {
+                    auto *dialog = new MediaAddDialog(url, this);
+                    dialog->setAttribute(Qt::WA_DeleteOnClose);
+                    dialog->show();
+                }
+                else
+                {
+                    mediaManager->addDownload(url);
+                }
                 continue;
             }
 

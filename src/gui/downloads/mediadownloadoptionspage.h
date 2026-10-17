@@ -37,6 +37,7 @@ private:
     QLineEdit *m_filenameTemplateEdit = nullptr;
     // Quality
     QComboBox *m_qualityCombo = nullptr;
+    QCheckBox *m_showAddDialog = nullptr;
     QLineEdit *m_customFormatEdit = nullptr;
     QComboBox *m_mergeFormatCombo = nullptr;
     QCheckBox *m_extractAudio = nullptr;

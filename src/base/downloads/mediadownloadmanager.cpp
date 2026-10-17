@@ -137,6 +137,12 @@ void Download::MediaDownloadManager::setDefaultFormat(const QString &format) { m
 
 Download::MediaDownload *Download::MediaDownloadManager::addDownload(const QString &url, const QString &format)
 {
+    return addDownload(url, format, {}, {}, {});
+}
+
+Download::MediaDownload *Download::MediaDownloadManager::addDownload(const QString &url, const QString &format
+    , const Path &savePath, const QJsonObject &info, const QJsonArray &formats)
+{
     if (url.trimmed().isEmpty())
         return nullptr;
 
@@ -144,9 +150,13 @@ Download::MediaDownload *Download::MediaDownloadManager::addDownload(const QStri
     params.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     params.url = url.trimmed();
     params.engine = EngineType::YtDlp;
-    params.savePath = resolvedDownloadFolder();
+    params.savePath = savePath.isEmpty() ? resolvedDownloadFolder() : savePath;
     params.tempPath = resolvedTempFolder();
     params.format = format.isEmpty() ? m_defaultFormat.get() : format;
+    params.info = info;
+    params.availableFormats = formats;
+    if (const QString title = info.value(u"title"_s).toString(); !title.isEmpty())
+        params.name = title;
 
     auto *download = new MediaDownload(params, resolvedEnginePath(), this);
     watch(download);
@@ -296,6 +306,7 @@ void Download::MediaDownloadManager::loadOptions()
     m_options.cookiesFromBrowser = s->loadValue(optionKey(u"CookiesFromBrowser"_s), d.cookiesFromBrowser);
     m_options.ffmpegPath = s->loadValue(optionKey(u"FfmpegPath"_s), d.ffmpegPath);
     m_options.extraArguments = s->loadValue(optionKey(u"ExtraArguments"_s), d.extraArguments);
+    m_options.showAddDialog = s->loadValue(optionKey(u"ShowAddDialog"_s), d.showAddDialog);
 }
 
 void Download::MediaDownloadManager::saveOptions() const
@@ -320,6 +331,7 @@ void Download::MediaDownloadManager::saveOptions() const
     s->storeValue(optionKey(u"CookiesFromBrowser"_s), m_options.cookiesFromBrowser);
     s->storeValue(optionKey(u"FfmpegPath"_s), m_options.ffmpegPath);
     s->storeValue(optionKey(u"ExtraArguments"_s), m_options.extraArguments);
+    s->storeValue(optionKey(u"ShowAddDialog"_s), m_options.showAddDialog);
 }
 
 Download::MediaDownloadOptions Download::MediaDownloadManager::options() const
@@ -385,5 +397,13 @@ QStringList Download::MediaDownloadManager::engineArguments() const
     if (!o.extraArguments.trimmed().isEmpty())
         args << QProcess::splitCommand(o.extraArguments);
 
+    return args;
+}
+
+QStringList Download::MediaDownloadManager::probeArguments() const
+{
+    QStringList args;
+    if (!m_options.cookiesFromBrowser.isEmpty())
+        args << u"--cookies-from-browser"_s << m_options.cookiesFromBrowser;
     return args;
 }

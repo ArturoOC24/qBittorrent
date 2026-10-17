@@ -41,6 +41,7 @@ namespace Download
         QString cookiesFromBrowser;    // empty = none
         Path ffmpegPath;               // empty = PATH
         QString extraArguments;
+        bool showAddDialog = true;     // pick formats before downloading
     };
 
     class MediaDownloadManager final : public QObject
@@ -58,6 +59,10 @@ namespace Download
         // Create, register, persist and start a new download. Returns nullptr on
         // failure (e.g. the engine binary cannot be found).
         MediaDownload *addDownload(const QString &url, const QString &format = {});
+        // Same, with what the add dialog already knows: a save folder (empty =
+        // default) and the info/formats fetched beforehand, shown right away.
+        MediaDownload *addDownload(const QString &url, const QString &format, const Path &savePath
+            , const QJsonObject &info, const QJsonArray &formats);
         void removeDownload(MediaDownload *download, bool deleteFiles = false);
 
         // yt-dlp executable. Empty / relative "yt-dlp" is resolved via PATH.
@@ -86,6 +91,8 @@ namespace Download
         // from the options and the output template.
         Path resolvedEnginePath() const;
         QStringList engineArguments() const;
+        // Arguments needed just to query a link (cookies...).
+        QStringList probeArguments() const;
         QString outputTemplate() const;
 
     signals:

@@ -295,6 +295,8 @@ if (MEDIADL)
         downloads/downloadprogressdelegate.h
         downloads/downloadsview.h
         downloads/alldownloadswidget.h
+        downloads/mediaadddialog.h
+        downloads/mediaformatpresets.h
         downloads/mediadownloadoptionspage.h
         downloads/mediadownloadsmodel.h
         downloads/mediadownloadswidget.h
@@ -302,6 +304,7 @@ if (MEDIADL)
         downloads/downloaddetailspanel.cpp
         downloads/downloadprogressdelegate.cpp
         downloads/alldownloadswidget.cpp
+        downloads/mediaadddialog.cpp
         downloads/mediadownloadoptionspage.cpp
         downloads/mediadownloadsmodel.cpp
         downloads/mediadownloadswidget.cpp
