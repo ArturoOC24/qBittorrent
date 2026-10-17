@@ -1,29 +1,50 @@
-#include "alldownloadswidget.h"
+/*
+ * Bittorrent Client using Qt and libtorrent.
+ * Copyright (C) 2026  qBittorrent Modern UI fork contributors
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ *
+ * In addition, as a special exception, the copyright holders give permission to
+ * link this program with the OpenSSL project's "OpenSSL" library (or with
+ * modified versions of it that use the same license as the "OpenSSL" library),
+ * and distribute the linked executables. You must obey the GNU General Public
+ * License in all respects for all of the code used other than "OpenSSL".  If you
+ * modify file(s), you may extend this exception to your version of the file(s),
+ * but you are not obligated to do so. If you do not wish to do so, delete this
+ * exception statement from your version.
+ */
 
-#include <QHeaderView>
-#include <QItemSelectionModel>
-#include <QSplitter>
-#include <QVBoxLayout>
+#include "alldownloadswidget.h"
 
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QHeaderView>
+#include <QItemSelectionModel>
 #include <QMenu>
-#include <QPointer>
 #include <QShortcut>
+#include <QVBoxLayout>
 
-#include "base/bittorrent/infohash.h"
-#include "base/bittorrent/session.h"
 #include "base/bittorrent/torrent.h"
 #include "base/downloads/mediadownload.h"
-#include "base/downloads/mediadownloadmanager.h"
 #include "alldownloadsmodel.h"
-#include "base/path.h"
-#include "downloaddeletion.h"
-#include "gui/uithememanager.h"
-#include "gui/utils.h"
+#include "downloadactions.h"
 #include "downloaddetailspanel.h"
 #include "downloadprogressdelegate.h"
 #include "downloadsview.h"
+#include "gui/uithememanager.h"
+#include "gui/utils.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -37,22 +58,27 @@ AllDownloadsWidget::AllDownloadsWidget(QWidget *parent)
     m_view = new DownloadsView(this);
     m_model = new AllDownloadsModel(this);
     m_view->setModel(m_model);
-    m_view->setItemDelegate(new DownloadProgressDelegate(AllDownloadsModel::TR_PROGRESS, m_view));
-    m_view->header()->resizeSection(AllDownloadsModel::TR_NAME, 360);
+    m_view->setItemDelegate(new DownloadProgressDelegate(AllDownloadsModel::ADL_PROGRESS, m_view));
+    m_view->header()->resizeSection(AllDownloadsModel::ADL_NAME, 360);
     m_view->setupColumns(u"GUI/AllDownloads/HeaderState"_s, {});
+    m_view->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_view, &QWidget::customContextMenuRequested, this, &AllDownloadsWidget::showContextMenu);
 
-    const auto *deleteHotkey = new QShortcut(QKeySequence(Qt::Key_Delete), m_view, nullptr, nullptr, Qt::WidgetShortcut);
+    const auto *deleteHotkey = new QShortcut(QKeySequence(QKeySequence::Delete), m_view, nullptr, nullptr, Qt::WidgetShortcut);
     connect(deleteHotkey, &QShortcut::activated, this, [this] { removeSelected(false); });
     const auto *permDeleteHotkey = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Delete), m_view, nullptr, nullptr, Qt::WidgetShortcut);
     connect(permDeleteHotkey, &QShortcut::activated, this, [this] { removeSelected(true); });
 
-    m_view->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_view, &QWidget::customContextMenuRequested, this, &AllDownloadsWidget::showContextMenu);
-
     layout->addWidget(m_view, 1);
 
     connect(m_view->selectionModel(), &QItemSelectionModel::currentRowChanged, this, &AllDownloadsWidget::refreshDetails);
-    connect(m_model, &QAbstractItemModel::dataChanged, this, &AllDownloadsWidget::refreshDetails);
+    connect(m_model, &QAbstractItemModel::dataChanged, this, [this](const QModelIndex &topLeft, const QModelIndex &bottomRight)
+    {
+        // Only the current row matters to the panel.
+        const int current = m_view->currentIndex().row();
+        if ((current >= topLeft.row()) && (current <= bottomRight.row()))
+            refreshDetails();
+    });
     connect(m_model, &QAbstractItemModel::rowsRemoved, this, &AllDownloadsWidget::refreshDetails);
 }
 
@@ -70,132 +96,96 @@ void AllDownloadsWidget::refreshDetails()
 
     const QModelIndex current = m_view->currentIndex();
     if (!current.isValid())
-    {
         m_details->clear();
-        return;
-    }
-
-    const QString status = m_model->index(current.row(), AllDownloadsModel::TR_STATUS).data().toString();
-    if (const auto *torrent = m_model->torrentForRow(current.row()))
-        m_details->showTorrent(torrent, status);
-    else if (const auto *media = m_model->mediaForRow(current.row()))
-        m_details->showMedia(media, status);
+    else if (const BitTorrent::Torrent *torrent = m_model->torrentForRow(current.row()))
+        m_details->showTorrent(torrent);
+    else if (const Download::MediaDownload *media = m_model->mediaForRow(current.row()))
+        m_details->showMedia(media);
     else
         m_details->clear();
+}
+
+QList<BitTorrent::Torrent *> AllDownloadsWidget::selectedTorrents() const
+{
+    QList<BitTorrent::Torrent *> result;
+    for (const QModelIndex &index : m_view->selectionModel()->selectedRows())
+    {
+        if (BitTorrent::Torrent *torrent = m_model->torrentForRow(index.row()))
+            result.append(torrent);
+    }
+    return result;
+}
+
+QList<Download::MediaDownload *> AllDownloadsWidget::selectedMedia() const
+{
+    QList<Download::MediaDownload *> result;
+    for (const QModelIndex &index : m_view->selectionModel()->selectedRows())
+    {
+        if (Download::MediaDownload *media = m_model->mediaForRow(index.row()))
+            result.append(media);
+    }
+    return result;
 }
 
 void AllDownloadsWidget::removeSelected(const bool deleteFiles)
 {
     QList<BitTorrent::TorrentID> torrentIds;
-    QList<QPointer<Download::MediaDownload>> media;
-    QString firstName;
-    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
-    {
-        if (const BitTorrent::Torrent *t = m_model->torrentForRow(idx.row()))
-        {
-            torrentIds.append(t->id());
-            if (firstName.isEmpty())
-                firstName = t->name();
-        }
-        else if (Download::MediaDownload *d = m_model->mediaForRow(idx.row()))
-        {
-            media.append(d);
-            if (firstName.isEmpty())
-                firstName = d->name();
-        }
-    }
-
-    confirmDownloadRemoval(this, static_cast<int>(torrentIds.size() + media.size()), firstName, deleteFiles
-        , [torrentIds, media](const bool withFiles)
-    {
-        auto *session = BitTorrent::Session::instance();
-        const auto option = withFiles ? BitTorrent::TorrentRemoveOption::RemoveContent : BitTorrent::TorrentRemoveOption::KeepContent;
-        for (const BitTorrent::TorrentID &id : torrentIds)
-            session->removeTorrent(id, option);
-
-        if (auto *manager = Download::MediaDownloadManager::instance())
-        {
-            for (const QPointer<Download::MediaDownload> &d : media)
-            {
-                if (d)
-                    manager->removeDownload(d, withFiles);
-            }
-        }
-    });
+    for (const BitTorrent::Torrent *torrent : selectedTorrents())
+        torrentIds.append(torrent->id());
+    DownloadActions::remove(this, selectedMedia(), torrentIds, deleteFiles);
 }
 
 void AllDownloadsWidget::startSelected()
 {
-    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
-    {
-        if (BitTorrent::Torrent *t = m_model->torrentForRow(idx.row()))
-            t->start();
-        else if (Download::MediaDownload *d = m_model->mediaForRow(idx.row()))
-        {
-            if ((d->state() == Download::DownloadState::Stopped) || (d->state() == Download::DownloadState::Errored)
-                    || (d->state() == Download::DownloadState::Queued))
-                d->start();
-        }
-    }
+    for (BitTorrent::Torrent *torrent : selectedTorrents())
+        torrent->start();
+    DownloadActions::start(selectedMedia());
 }
 
 void AllDownloadsWidget::stopSelected()
 {
-    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
-    {
-        if (BitTorrent::Torrent *t = m_model->torrentForRow(idx.row()))
-            t->stop();
-        else if (Download::MediaDownload *d = m_model->mediaForRow(idx.row()))
-        {
-            if (!d->isFinished())
-                d->stop();
-        }
-    }
+    for (BitTorrent::Torrent *torrent : selectedTorrents())
+        torrent->stop();
+    DownloadActions::stop(selectedMedia());
 }
 
 void AllDownloadsWidget::openSelectedFolder()
 {
-    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
-    {
-        if (const BitTorrent::Torrent *t = m_model->torrentForRow(idx.row()))
-            Utils::Gui::openPath(t->savePath());
-        else if (const Download::MediaDownload *d = m_model->mediaForRow(idx.row()))
-            Utils::Gui::openPath(d->contentPath().isEmpty() ? d->savePath() : d->contentPath());
-    }
+    for (const BitTorrent::Torrent *torrent : selectedTorrents())
+        Utils::Gui::openPath(torrent->savePath());
+    DownloadActions::openFolders(selectedMedia());
 }
 
 void AllDownloadsWidget::showContextMenu(const QPoint &pos)
 {
-    bool anyActive = false;
-    bool anyResumable = false;
+    const QList<BitTorrent::Torrent *> torrents = selectedTorrents();
+    const QList<Download::MediaDownload *> media = selectedMedia();
+    if (torrents.isEmpty() && media.isEmpty())
+        return;
+
+    const bool anyStartable = std::ranges::any_of(torrents, [](const BitTorrent::Torrent *t) { return t->isStopped(); })
+        || std::ranges::any_of(media, [](const Download::MediaDownload *d) { return d->canStart(); });
+    const bool anyActive = std::ranges::any_of(torrents, [](const BitTorrent::Torrent *t) { return !t->isStopped(); })
+        || std::ranges::any_of(media, [](const Download::MediaDownload *d) { return d->isActive(); });
+
     QStringList names;
     QStringList paths;
-    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
+    for (const BitTorrent::Torrent *torrent : torrents)
     {
-        if (const BitTorrent::Torrent *t = m_model->torrentForRow(idx.row()))
-        {
-            anyResumable = anyResumable || t->isStopped();
-            anyActive = anyActive || !t->isStopped();
-            names.append(t->name());
-            paths.append(t->contentPath().toString());
-        }
-        else if (const Download::MediaDownload *d = m_model->mediaForRow(idx.row()))
-        {
-            anyActive = anyActive || !d->isFinished();
-            anyResumable = anyResumable || (d->state() == Download::DownloadState::Stopped)
-                    || (d->state() == Download::DownloadState::Errored);
-            names.append(d->name());
-            paths.append((d->contentPath().isEmpty() ? d->savePath() : d->contentPath()).toString());
-        }
+        names.append(torrent->name());
+        paths.append(torrent->contentPath().toString());
     }
-    if (names.isEmpty())
-        return;
+    for (const Download::MediaDownload *download : media)
+    {
+        names.append(download->name());
+        paths.append(download->effectiveFolder().toString());
+    }
 
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     auto *theme = UIThemeManager::instance();
 
-    if (anyResumable)
+    if (anyStartable)
         menu->addAction(theme->getIcon(u"torrent-start"_s, u"media-playback-start"_s), tr("&Start"), this, &AllDownloadsWidget::startSelected);
     if (anyActive)
         menu->addAction(theme->getIcon(u"torrent-stop"_s, u"media-playback-pause"_s), tr("Sto&p"), this, &AllDownloadsWidget::stopSelected);

@@ -39,6 +39,7 @@
 class QListWidgetItem;
 
 class AdvancedSettings;
+class GalleryDlOptionsPage;
 class MediaDownloadOptionsPage;
 
 // actions on double-click on torrents
@@ -211,6 +212,7 @@ private:
 
     AdvancedSettings *m_advancedSettings = nullptr;
     MediaDownloadOptionsPage *m_mediaPage = nullptr;
+    GalleryDlOptionsPage *m_galleryDlPage = nullptr;
 
     bool m_refreshingIpFilter = false;
 

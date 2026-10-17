@@ -84,6 +84,7 @@
 #include "ui_optionsdialog.h"
 
 #ifdef ENABLE_MEDIADL
+#include "downloads/gallerydloptionspage.h"
 #include "downloads/mediadownloadoptionspage.h"
 #endif
 #include "uithemedialog.h"
@@ -229,19 +230,25 @@ OptionsDialog::OptionsDialog(IGUIApplication *app, QWidget *parent)
     connect(m_advancedSettings, &AdvancedSettings::settingsChanged, this, &ThisType::enableApplyButton);
 
 #ifdef ENABLE_MEDIADL
-    // yt-dlp page, placed just before "Advanced".
+    // Media engine pages, after the stock pages so saved page indexes keep working.
     {
+        const auto addPage = [this](QWidget *page, const QIcon &icon, const QString &title)
+        {
+            auto *scroll = new QScrollArea(m_ui->tabOption);
+            scroll->setWidgetResizable(true);
+            scroll->setFrameShape(QFrame::NoFrame);
+            scroll->setWidget(page);
+            m_ui->tabOption->addWidget(scroll);
+            auto *item = new QListWidgetItem(icon, title);
+            item->setSizeHint(m_ui->tabSelection->item(TAB_UI)->sizeHint());
+            m_ui->tabSelection->addItem(item);
+        };
         m_mediaPage = new MediaDownloadOptionsPage;
-        auto *scroll = new QScrollArea(m_ui->tabOption);
-        scroll->setWidgetResizable(true);
-        scroll->setFrameShape(QFrame::NoFrame);
-        scroll->setWidget(m_mediaPage);
-        const int index = m_ui->tabOption->indexOf(m_ui->tabAdvancedPage);
-        m_ui->tabOption->insertWidget(index, scroll);
-        auto *item = new QListWidgetItem(UIThemeManager::instance()->getIcon(u"media-download"_s, u"download"_s), tr("yt-dlp"));
-        item->setSizeHint(m_ui->tabSelection->item(TAB_UI)->sizeHint());
-        m_ui->tabSelection->insertItem(index, item);
+        addPage(m_mediaPage, UIThemeManager::instance()->getIcon(u"media-download"_s, u"download"_s), tr("yt-dlp"));
         connect(m_mediaPage, &MediaDownloadOptionsPage::settingsChanged, this, &ThisType::enableApplyButton);
+        m_galleryDlPage = new GalleryDlOptionsPage;
+        addPage(m_galleryDlPage, UIThemeManager::instance()->getIcon(u"view-preview"_s, u"download"_s), tr("gallery-dl"));
+        connect(m_galleryDlPage, &GalleryDlOptionsPage::settingsChanged, this, &ThisType::enableApplyButton);
     }
 #endif
 
@@ -1733,6 +1740,8 @@ void OptionsDialog::saveOptions() const
 #ifdef ENABLE_MEDIADL
     if (m_mediaPage)
         m_mediaPage->save();
+    if (m_galleryDlPage)
+        m_galleryDlPage->save();
 #endif
 
     // Assume that user changed multiple settings

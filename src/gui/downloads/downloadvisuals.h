@@ -1,51 +1,42 @@
+/*
+ * Bittorrent Client using Qt and libtorrent.
+ * Copyright (C) 2026  qBittorrent Modern UI fork contributors
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ *
+ * In addition, as a special exception, the copyright holders give permission to
+ * link this program with the OpenSSL project's "OpenSSL" library (or with
+ * modified versions of it that use the same license as the "OpenSSL" library),
+ * and distribute the linked executables. You must obey the GNU General Public
+ * License in all respects for all of the code used other than "OpenSSL".  If you
+ * modify file(s), you may extend this exception to your version of the file(s),
+ * but you are not obligated to do so. If you do not wish to do so, delete this
+ * exception statement from your version.
+ */
+
 #pragma once
 
 #include <QColor>
 #include <QIcon>
 
-#include "gui/uithememanager.h"
+#include "base/downloads/downloadtypes.h"
 
-// Colors and icons for download states, shared with the transfer list's theme
+// Colors and icons for download states, taken from the transfer list's theme
 // entries so every tab looks the same.
 namespace DownloadVisuals
 {
-    enum class State
-    {
-        Queued,
-        Downloading,
-        Moving,
-        Completed,
-        Stopped,
-        Errored
-    };
-
-    inline QColor color(const State state)
-    {
-        const auto *theme = UIThemeManager::instance();
-        switch (state)
-        {
-        case State::Queued: return theme->getColor(QStringLiteral("TransferList.QueuedDownloading"));
-        case State::Downloading: return theme->getColor(QStringLiteral("TransferList.Downloading"));
-        case State::Moving: return theme->getColor(QStringLiteral("TransferList.Moving"));
-        case State::Completed: return theme->getColor(QStringLiteral("TransferList.StoppedUploading"));
-        case State::Stopped: return theme->getColor(QStringLiteral("TransferList.StoppedDownloading"));
-        case State::Errored: return theme->getColor(QStringLiteral("TransferList.Error"));
-        }
-        return {};
-    }
-
-    inline QIcon icon(const State state)
-    {
-        const auto *theme = UIThemeManager::instance();
-        switch (state)
-        {
-        case State::Queued: return theme->getIcon(QStringLiteral("queued"));
-        case State::Downloading: return theme->getIcon(QStringLiteral("downloading"));
-        case State::Moving: return theme->getIcon(QStringLiteral("set-location"));
-        case State::Completed: return theme->getIcon(QStringLiteral("checked-completed"), QStringLiteral("completed"));
-        case State::Stopped: return theme->getIcon(QStringLiteral("stopped"), QStringLiteral("media-playback-pause"));
-        case State::Errored: return theme->getIcon(QStringLiteral("error"));
-        }
-        return {};
-    }
+    QColor color(Download::DownloadState state);
+    QIcon icon(Download::DownloadState state);
 }

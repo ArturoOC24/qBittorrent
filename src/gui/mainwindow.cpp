@@ -42,10 +42,11 @@
 #include <QComboBox>
 #include <QDebug>
 #include <QDesktopServices>
-#include <QFileDialog>
-#include <QRegularExpression>
-#include <QFileInfo>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QLabel>
 #include <QMenu>
@@ -55,6 +56,7 @@
 #include <QOverload>
 #include <QProcess>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -123,14 +125,13 @@
 #include "trackerlist/trackerlistwidget.h"
 #include "transferlistfilterswidget.h"
 #ifdef ENABLE_MEDIADL
-#include "downloads/alldownloadswidget.h"
-#include "downloads/downloaddetailspanel.h"
-#include "downloads/mediadownloadswidget.h"
-#ifdef ENABLE_MEDIADL
+#include "base/downloads/mediadownload.h"
 #include "base/downloads/mediadownloadmanager.h"
+#include "downloads/alldownloadswidget.h"
 #include "downloads/cookiecapturedialog.h"
+#include "downloads/downloaddetailspanel.h"
 #include "downloads/mediaadddialog.h"
-#endif
+#include "downloads/mediadownloadswidget.h"
 #endif
 #include "transferlistmodel.h"
 #include "transferlistwidget.h"
@@ -426,13 +427,33 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
         tr("Transfers"));
 
 #ifdef ENABLE_MEDIADL
-    m_mediaDownloadsWidget = new MediaDownloadsWidget(this);
-    m_mediaDownloadsWidget->setDetailsPanel(m_downloadDetails);
-    m_tabs->addTab(m_mediaDownloadsWidget,
+    m_ytDlpWidget = new MediaDownloadsWidget(Download::EngineType::YtDlp, this);
+    m_ytDlpWidget->setDetailsPanel(m_downloadDetails);
+    m_tabs->addTab(m_ytDlpWidget,
 #ifndef Q_OS_MACOS
         UIThemeManager::instance()->getIcon(u"media-download"_s, u"download"_s),
 #endif
         tr("yt-dlp"));
+    m_galleryDlWidget = new MediaDownloadsWidget(Download::EngineType::GalleryDl, this);
+    m_galleryDlWidget->setDetailsPanel(m_downloadDetails);
+    m_tabs->addTab(m_galleryDlWidget,
+#ifndef Q_OS_MACOS
+        UIThemeManager::instance()->getIcon(u"view-preview"_s, u"download"_s),
+#endif
+        tr("gallery-dl"));
+
+    // Media download events: notifications and links copied to the clipboard.
+    if (auto *mediaManager = Download::MediaDownloadManager::instance())
+    {
+        connect(mediaManager, &Download::MediaDownloadManager::downloadCompleted, this, [this](const Download::MediaDownload *download)
+        {
+            const auto *manager = Download::MediaDownloadManager::instance();
+            if (manager && manager->options().notifyOnCompletion && this->app()->desktopIntegration()->isNotificationsEnabled())
+                this->app()->desktopIntegration()->showNotification(tr("Download completed"), tr("'%1' has finished downloading.").arg(download->name()));
+        });
+    }
+    connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::onClipboardChanged);
+    setAcceptDrops(true);
 
     // Unified overview tab, placed first.
     m_allDownloadsWidget = new AllDownloadsWidget(this);
@@ -512,10 +533,9 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     // The toolbar acts on whichever downloads tab is showing.
     const auto routed = [this](const auto &onTransfers, const auto &onMedia, const auto &onAll)
     {
-        const QWidget *current = m_tabs->currentWidget();
-        if (current == m_mediaDownloadsWidget)
-            onMedia(m_mediaDownloadsWidget);
-        else if (current == m_allDownloadsWidget)
+        if (MediaDownloadsWidget *media = currentMediaWidget())
+            onMedia(media);
+        else if (m_tabs->currentWidget() == m_allDownloadsWidget)
             onAll(m_allDownloadsWidget);
         else
             onTransfers();
@@ -547,8 +567,8 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     // Queue buttons: the transfer list ignores them when it is not showing.
     const auto moveMedia = [this](const Download::MediaDownloadManager::QueueMove move)
     {
-        if (m_tabs->currentWidget() == m_mediaDownloadsWidget)
-            m_mediaDownloadsWidget->moveSelected(static_cast<int>(move));
+        if (MediaDownloadsWidget *media = currentMediaWidget())
+            media->moveSelected(move);
     };
     connect(m_ui->actionTopQueuePos, &QAction::triggered, this, [moveMedia] { moveMedia(Download::MediaDownloadManager::QueueMove::Top); });
     connect(m_ui->actionIncreaseQueuePos, &QAction::triggered, this, [moveMedia] { moveMedia(Download::MediaDownloadManager::QueueMove::Up); });
@@ -1566,13 +1586,13 @@ void MainWindow::updateDetailsPanel()
     if (current == m_transfersTab)
         page = m_propertiesWidget;
 #ifdef ENABLE_MEDIADL
-    else if ((current == m_mediaDownloadsWidget) || (current == m_allDownloadsWidget))
+    else if (currentMediaWidget() || (current == m_allDownloadsWidget))
         page = m_downloadDetails;
 #endif
 
 #ifdef ENABLE_MEDIADL
     if (m_captureCookiesAction)
-        m_captureCookiesAction->setVisible((current == m_mediaDownloadsWidget) || (current == m_allDownloadsWidget));
+        m_captureCookiesAction->setVisible(currentMediaWidget() || (current == m_allDownloadsWidget));
 #endif
 
     m_detailsStack->setVisible(page != nullptr);
@@ -1581,8 +1601,8 @@ void MainWindow::updateDetailsPanel()
     m_detailsStack->setCurrentWidget(page);
 
 #ifdef ENABLE_MEDIADL
-    if (current == m_mediaDownloadsWidget)
-        m_mediaDownloadsWidget->refreshDetails();
+    if (MediaDownloadsWidget *media = currentMediaWidget())
+        media->refreshDetails();
     else if (current == m_allDownloadsWidget)
         m_allDownloadsWidget->refreshDetails();
 #endif
@@ -2053,6 +2073,9 @@ void MainWindow::createTorrentTriggered(const Path &path)
 
 bool MainWindow::event(QEvent *e)
 {
+    if (e->type() == QEvent::WindowActivate)
+        offerPendingClipboardLink();
+
 #ifndef Q_OS_MACOS
     switch (e->type())
     {
@@ -2138,6 +2161,29 @@ namespace
     }
 }
 
+void MainWindow::addLinkListFiles(const QStringList &files)
+{
+    QStringList links;
+    for (const QString &file : files)
+    {
+        for (const QString &link : readLinkList(file))
+        {
+            if (!links.contains(link))
+                links.append(link);
+        }
+    }
+
+    if (links.isEmpty())
+    {
+        QMessageBox::information(this, tr("Add links"), tr("No links were found in the selected file(s)."));
+        return;
+    }
+    const auto answer = QMessageBox::question(this, tr("Add links")
+        , tr("Add %n link(s) from the selected list(s)?", nullptr, static_cast<int>(links.size())));
+    if (answer == QMessageBox::Yes)
+        addLinks(links, false);
+}
+
 void MainWindow::on_actionOpen_triggered()
 {
     Preferences *const pref = Preferences::instance();
@@ -2152,39 +2198,17 @@ void MainWindow::on_actionOpen_triggered()
     if (pathsList.isEmpty())
         return;
 
-    QStringList links;
+    QStringList listFiles;
     for (const QString &file : pathsList)
     {
         const QString suffix = QFileInfo(file).suffix().toLower();
         if ((suffix == u"txt") || (suffix == u"csv"))
-        {
-            for (const QString &link : readLinkList(file))
-            {
-                if (!links.contains(link))
-                    links.append(link);
-            }
-        }
+            listFiles.append(file);
         else
-        {
             app()->addTorrentManager()->addTorrent(file);
-        }
     }
-
-    if (!links.isEmpty())
-    {
-        const auto answer = QMessageBox::question(this, tr("Add links")
-            , tr("Add %n link(s) from the selected list(s)?", nullptr, static_cast<int>(links.size())));
-        if (answer == QMessageBox::Yes)
-            addLinks(links, false);
-    }
-    else if (std::ranges::all_of(pathsList, [](const QString &file)
-        {
-            const QString suffix = QFileInfo(file).suffix().toLower();
-            return (suffix == u"txt") || (suffix == u"csv");
-        }))
-    {
-        QMessageBox::information(this, tr("Add links"), tr("No links were found in the selected file(s)."));
-    }
+    if (!listFiles.isEmpty())
+        addLinkListFiles(listFiles);
 
     // Save last dir to remember it
     const Path topDir {pathsList.at(0)};
@@ -2375,7 +2399,7 @@ void MainWindow::reloadTorrentStats(const QList<BitTorrent::Torrent *> &torrents
 namespace
 {
 #ifdef ENABLE_MEDIADL
-    // Decides whether a link is a media page (yt-dlp) rather than a torrent.
+    // Whether a link is a media page (yt-dlp / gallery-dl) rather than a torrent.
     bool isMediaLink(const QString &str)
     {
         if (!(str.startsWith(u"http://", Qt::CaseInsensitive) || str.startsWith(u"https://", Qt::CaseInsensitive)))
@@ -2383,12 +2407,104 @@ namespace
 
         const QUrl url {str};
         const QString path = url.path().toLower();
-        const QString whole = str.toLower();
-        return !(path.endsWith(u".torrent"_s) || whole.contains(u"magnet:"_s)
-                 || whole.contains(u"/torrent"_s) || whole.contains(u"download.php"_s)
-                 || whole.contains(u"action=download"_s));
+        const QString query = url.query().toLower();
+        // Torrent files and typical tracker download links.
+        return !(path.endsWith(u".torrent"_s) || path.contains(u"/torrent"_s) || path.contains(u"download.php"_s)
+                 || query.contains(u"action=download"_s) || query.contains(u"xt=urn:btih"_s));
     }
 #endif
+
+    bool isSupportedLink(const QString &text)
+    {
+        static const QRegularExpression hashRegex {u"^([0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})$"_s};
+        return text.startsWith(u"magnet:", Qt::CaseInsensitive) || text.startsWith(u"http://", Qt::CaseInsensitive)
+            || text.startsWith(u"https://", Qt::CaseInsensitive) || hashRegex.match(text).hasMatch();
+    }
+}
+
+#ifdef ENABLE_MEDIADL
+MediaDownloadsWidget *MainWindow::currentMediaWidget() const
+{
+    QWidget *current = m_tabs ? m_tabs->currentWidget() : nullptr;
+    if (current && ((current == m_ytDlpWidget) || (current == m_galleryDlWidget)))
+        return static_cast<MediaDownloadsWidget *>(current);
+    return nullptr;
+}
+#endif
+
+// Links copied in another application: remembered and offered when the user
+// comes back to qBittorrent (optional, see Options > yt-dlp).
+void MainWindow::onClipboardChanged()
+{
+#ifdef ENABLE_MEDIADL
+    const auto *manager = Download::MediaDownloadManager::instance();
+    if (!manager || !manager->options().watchClipboard || QApplication::activeWindow())
+        return; // our own "Copy" actions are not offers
+
+    const QString text = QGuiApplication::clipboard()->text().trimmed();
+    if (text.isEmpty() || text.contains(u'\n') || (text == m_lastOfferedLink) || !isSupportedLink(text))
+        return;
+    m_pendingClipboardLink = text;
+    if (app()->desktopIntegration()->isNotificationsEnabled())
+        app()->desktopIntegration()->showNotification(tr("Link copied"), tr("Switch to qBittorrent to download it."));
+#endif
+}
+
+void MainWindow::offerPendingClipboardLink()
+{
+    if (m_pendingClipboardLink.isEmpty())
+        return;
+
+    const QString link = m_pendingClipboardLink;
+    m_pendingClipboardLink.clear();
+    m_lastOfferedLink = link;
+    // Queued: do not open a dialog from inside the activation event.
+    QMetaObject::invokeMethod(this, [this, link] { addLinks({link}, true); }, Qt::QueuedConnection);
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent *event)
+{
+    const QMimeData *mime = event->mimeData();
+    if (mime->hasUrls() || mime->hasText())
+        event->acceptProposedAction();
+}
+
+// Dropped .torrent files, link lists (.txt/.csv) and links (from a browser).
+void MainWindow::dropEvent(QDropEvent *event)
+{
+    const QMimeData *mime = event->mimeData();
+    QStringList links;
+    QStringList listFiles;
+    for (const QUrl &url : mime->urls())
+    {
+        if (url.isLocalFile())
+        {
+            const QString file = url.toLocalFile();
+            const QString suffix = QFileInfo(file).suffix().toLower();
+            if ((suffix == u"txt") || (suffix == u"csv"))
+                listFiles.append(file);
+            else
+                app()->addTorrentManager()->addTorrent(file);
+        }
+        else
+        {
+            links.append(url.toString());
+        }
+    }
+    if (mime->urls().isEmpty() && mime->hasText())
+    {
+        for (const QString &line : mime->text().split(u'\n'))
+        {
+            if (const QString link = line.trimmed(); isSupportedLink(link))
+                links.append(link);
+        }
+    }
+
+    event->acceptProposedAction();
+    if (!links.isEmpty())
+        addLinks(links, links.size() == 1);
+    if (!listFiles.isEmpty())
+        addLinkListFiles(listFiles);
 }
 
 void MainWindow::downloadFromURLList(const QStringList &urlList)
@@ -2404,11 +2520,12 @@ void MainWindow::addLinks(const QStringList &urlList, const bool interactive)
         auto *mediaManager = Download::MediaDownloadManager::instance();
         if (mediaManager && isMediaLink(url))
         {
-            if (mediaManager->isEngineAvailable())
+            const Download::EngineType engine = mediaManager->engineForUrl(url);
+            if (mediaManager->isEngineAvailable(engine))
             {
                 if (interactive && mediaManager->options().showAddDialog)
                 {
-                    auto *dialog = new MediaAddDialog(url, this);
+                    auto *dialog = new MediaAddDialog(url, engine, this);
                     dialog->setAttribute(Qt::WA_DeleteOnClose);
                     dialog->show();
                 }

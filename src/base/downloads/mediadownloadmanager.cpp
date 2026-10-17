@@ -1,24 +1,54 @@
+/*
+ * Bittorrent Client using Qt and libtorrent.
+ * Copyright (C) 2026  qBittorrent Modern UI fork contributors
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ *
+ * In addition, as a special exception, the copyright holders give permission to
+ * link this program with the OpenSSL project's "OpenSSL" library (or with
+ * modified versions of it that use the same license as the "OpenSSL" library),
+ * and distribute the linked executables. You must obey the GNU General Public
+ * License in all respects for all of the code used other than "OpenSSL".  If you
+ * modify file(s), you may extend this exception to your version of the file(s),
+ * but you are not obligated to do so. If you do not wish to do so, delete this
+ * exception statement from your version.
+ */
+
 #include "mediadownloadmanager.h"
 
-#include <QJsonArray>
 #include <QJsonDocument>
-#include <QJsonObject>
-#include <QProcess>
-#include <QStandardPaths>
+#include <QTimer>
+#include <QUrl>
 #include <QUuid>
 
 #include "base/bittorrent/session.h"
 #include "base/global.h"
+#include "base/logger.h"
 #include "base/profile.h"
-#include "base/settingsstorage.h"
-#include "base/utils/fs.h"
 #include "base/utils/io.h"
+#include "gallerydlengine.h"
+#include "ytdlpengine.h"
 
 using namespace Qt::Literals::StringLiterals;
 
+#define SETTINGS_KEY(name) (u"MediaDownload/" name)
+
 namespace
 {
-    const qint64 MAX_STATE_FILE_SIZE = 10 * 1024 * 1024;
+    const qint64 MAX_STATE_FILE_SIZE = 64 * 1024 * 1024;
+    const int STORE_DELAY_MS = 1500;
 
     Path stateFilePath()
     {
@@ -46,19 +76,41 @@ Download::MediaDownloadManager *Download::MediaDownloadManager::instance()
 }
 
 Download::MediaDownloadManager::MediaDownloadManager()
-    : m_enginePath {u"MediaDownload/EnginePath"_s}
-    , m_downloadFolderOverride {u"MediaDownload/DownloadFolder"_s}
-    , m_tempFolderOverride {u"MediaDownload/TempFolder"_s}
-    , m_defaultFormat {u"MediaDownload/DefaultFormat"_s}
+    : m_storeTimer {new QTimer(this)}
+    , m_downloadFolderOverride {SETTINGS_KEY(u"DownloadFolder"_s)}
+    , m_tempFolderOverride {SETTINGS_KEY(u"TempFolder"_s)}
+    , m_maxActiveDownloads {SETTINGS_KEY(u"MaxActiveDownloads"_s)}
+    , m_rateLimitKiB {SETTINGS_KEY(u"RateLimitKiB"_s)}
+    , m_cookiesFromBrowser {SETTINGS_KEY(u"CookiesFromBrowser"_s)}
+    , m_useCookiesFile {SETTINGS_KEY(u"UseCookiesFile"_s)}
+    , m_showAddDialog {SETTINGS_KEY(u"ShowAddDialog"_s)}
+    , m_watchClipboard {SETTINGS_KEY(u"WatchClipboard"_s)}
+    , m_notifyOnCompletion {SETTINGS_KEY(u"NotifyOnCompletion"_s)}
 {
-    loadOptions();
+    updateSharedSettings();
+    m_ytDlp = std::make_unique<YtDlpEngine>(&m_shared);
+    m_galleryDl = std::make_unique<GalleryDlEngine>(&m_shared
+        , specialFolderLocation(SpecialFolder::Data) / Path(u"gallery-dl-archive.sqlite3"_s));
+
+    // Writes are batched: progress updates would otherwise rewrite the file constantly.
+    m_storeTimer->setSingleShot(true);
+    m_storeTimer->setInterval(STORE_DELAY_MS);
+    connect(m_storeTimer, &QTimer::timeout, this, &MediaDownloadManager::storeNow);
+
     load();
 }
 
 Download::MediaDownloadManager::~MediaDownloadManager()
 {
-    store();
+    // Stop reacting to the downloads before they go away: killing their
+    // processes must not touch the queue or the state file.
+    m_shuttingDown = true;
+    m_storeTimer->stop();
+    for (MediaDownload *download : asConst(m_downloads))
+        download->disconnect(this);
+    storeNow();
     qDeleteAll(m_downloads);
+    m_downloads.clear();
 }
 
 QList<Download::MediaDownload *> Download::MediaDownloadManager::downloads() const
@@ -66,45 +118,43 @@ QList<Download::MediaDownload *> Download::MediaDownloadManager::downloads() con
     return m_downloads;
 }
 
-Path Download::MediaDownloadManager::resolvedEnginePath() const
+Download::Engine *Download::MediaDownloadManager::engine(const EngineType type) const
 {
-    const Path configured = m_enginePath.get();
-    if (!configured.isEmpty())
-        return configured;
-
-    // Look the engine up on PATH (yt-dlp[.exe]).
-#ifdef Q_OS_WIN
-    const QString exeName = u"yt-dlp.exe"_s;
-#else
-    const QString exeName = u"yt-dlp"_s;
-#endif
-    const QString found = QStandardPaths::findExecutable(exeName);
-    if (!found.isEmpty())
-        return Path(found);
-    return Path(u"yt-dlp"_s); // last resort: let QProcess try PATH itself
+    switch (type)
+    {
+    case EngineType::GalleryDl:
+        return m_galleryDl.get();
+    case EngineType::YtDlp:
+    default:
+        return m_ytDlp.get();
+    }
 }
 
-Path Download::MediaDownloadManager::enginePath() const
+Download::YtDlpEngine *Download::MediaDownloadManager::ytDlp() const
 {
-    return m_enginePath.get();
+    return m_ytDlp.get();
 }
 
-void Download::MediaDownloadManager::setEnginePath(const Path &path)
+Download::GalleryDlEngine *Download::MediaDownloadManager::galleryDl() const
 {
-    m_enginePath = path;
+    return m_galleryDl.get();
 }
 
-bool Download::MediaDownloadManager::isEngineAvailable() const
+bool Download::MediaDownloadManager::isEngineAvailable(const EngineType type) const
 {
-    const Path configured = m_enginePath.get();
-    if (!configured.isEmpty())
-        return configured.exists();
-#ifdef Q_OS_WIN
-    const QString exeName = u"yt-dlp.exe"_s;
-#else
-    const QString exeName = u"yt-dlp"_s;
-#endif
-    return !QStandardPaths::findExecutable(exeName).isEmpty();
+    return engine(type)->isAvailable();
+}
+
+Download::EngineType Download::MediaDownloadManager::engineForUrl(const QString &url) const
+{
+    if (m_galleryDl->prefersUrl(QUrl(url)) && m_galleryDl->isAvailable())
+        return EngineType::GalleryDl;
+    return EngineType::YtDlp;
+}
+
+Path Download::MediaDownloadManager::enginesFolder() const
+{
+    return specialFolderLocation(SpecialFolder::Data) / Path(u"engines"_s);
 }
 
 Path Download::MediaDownloadManager::downloadFolderOverride() const { return m_downloadFolderOverride.get(); }
@@ -132,45 +182,39 @@ Path Download::MediaDownloadManager::resolvedTempFolder() const
     return {}; // no separate temp folder: download straight into the final folder
 }
 
-QString Download::MediaDownloadManager::defaultFormat() const { return m_defaultFormat.get(); }
-void Download::MediaDownloadManager::setDefaultFormat(const QString &format) { m_defaultFormat = format; }
-
-Download::MediaDownload *Download::MediaDownloadManager::addDownload(const QString &url, const QString &format)
+Download::MediaDownload *Download::MediaDownloadManager::addDownload(const QString &url)
 {
-    return addDownload(url, format, {}, {}, {});
+    AddDownloadParams params;
+    params.url = url;
+    params.engine = engineForUrl(url);
+    return addDownload(params);
 }
 
-Download::MediaDownload *Download::MediaDownloadManager::addDownload(const QString &url, const QString &format
-    , const Path &savePath, const QJsonObject &info, const QJsonArray &formats)
+Download::MediaDownload *Download::MediaDownloadManager::addDownload(const AddDownloadParams &add)
 {
-    if (url.trimmed().isEmpty())
+    const QString url = add.url.trimmed();
+    if (url.isEmpty())
         return nullptr;
 
     MediaDownloadParams params;
     params.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    params.url = url.trimmed();
-    params.engine = EngineType::YtDlp;
-    params.savePath = savePath.isEmpty() ? resolvedDownloadFolder() : savePath;
+    params.url = url;
+    params.engine = add.engine;
+    params.savePath = add.savePath.isEmpty() ? resolvedDownloadFolder() : add.savePath;
     params.tempPath = resolvedTempFolder();
-    params.format = format.isEmpty() ? m_defaultFormat.get() : format;
-    params.info = info;
-    params.availableFormats = formats;
-    if (const QString title = info.value(u"title"_s).toString(); !title.isEmpty())
+    params.selection = add.selection;
+    params.info = add.info;
+    params.availableFormats = add.formats;
+    if (const QString title = add.info.value(u"title"_s).toString(); !title.isEmpty())
         params.name = title;
 
-    auto *download = new MediaDownload(params, resolvedEnginePath(), this);
+    auto *download = new MediaDownload(params, engine(add.engine), this);
     watch(download);
-
     m_downloads.append(download);
+    invalidateQueuePositions();
     emit downloadAdded(download);
-    store();
-
-    // Respect the simultaneous downloads limit: extra ones wait in the queue.
-    const int limit = m_options.maxActiveDownloads;
-    if ((limit > 0) && (activeCount() >= limit))
-        download->enqueue();
-    else
-        download->start();
+    startDownload(download);
+    scheduleStore();
     return download;
 }
 
@@ -179,22 +223,39 @@ void Download::MediaDownloadManager::removeDownload(MediaDownload *download, con
     if (!m_downloads.contains(download))
         return;
 
-    const Path content = download->contentPath();
-
     emit downloadAboutToBeRemoved(download);
-    download->stop();
-    if (deleteFiles && !content.isEmpty())
-        Utils::Fs::removeDirRecursively(content);
     m_downloads.removeAll(download);
+    invalidateQueuePositions();
+    download->disconnect(this);
+    download->stop();          // waits for the process to exit, releasing its files
+    if (deleteFiles)
+        download->deleteFiles();
     download->deleteLater();
-    store();
+    scheduleStore();
+    startNextQueued();
+}
+
+void Download::MediaDownloadManager::startDownload(MediaDownload *download, const bool force)
+{
+    if (!download->canStart())
+        return;
+
+    const int limit = m_maxActiveDownloads.get(3);
+    if (!force && (limit > 0) && (activeCount() >= limit))
+        download->enqueue();
+    else
+        download->start();
 }
 
 void Download::MediaDownloadManager::load()
 {
     const auto readResult = Utils::IO::readFile(stateFilePath(), MAX_STATE_FILE_SIZE, QIODevice::Text);
     if (!readResult)
+    {
+        if (stateFilePath().exists())
+            LogMsg(tr("Could not load the media downloads list: %1").arg(readResult.error().message), Log::WARNING);
         return;
+    }
 
     const QJsonDocument doc = QJsonDocument::fromJson(readResult.value());
     if (!doc.isArray())
@@ -204,19 +265,28 @@ void Download::MediaDownloadManager::load()
     {
         if (!value.isObject())
             continue;
-        const MediaDownloadParams params = MediaDownloadParams::fromJson(value.toObject());
-        auto *download = new MediaDownload(params, resolvedEnginePath(), this);
         const QJsonObject obj = value.toObject();
-        download->restoreState(static_cast<DownloadState>(obj.value(u"state"_s).toInt(static_cast<int>(DownloadState::Stopped)))
-            , obj.value(u"progress"_s).toInt(), static_cast<qint64>(obj.value(u"totalSize"_s).toDouble(-1))
-            , obj.value(u"error"_s).toString());
+        const MediaDownloadParams params = MediaDownloadParams::fromJson(obj);
+        auto *download = new MediaDownload(params, engine(params.engine), this);
+
+        int state = obj.value(u"state"_s).toInt(static_cast<int>(DownloadState::Stopped));
+        if ((state < static_cast<int>(DownloadState::Queued)) || (state > static_cast<int>(DownloadState::Errored)))
+            state = static_cast<int>(DownloadState::Stopped);
+        // Interrupted downloads come back stopped; the user resumes them.
+        download->restoreState(static_cast<DownloadState>(state), obj.value(u"progress"_s).toInt()
+            , static_cast<qint64>(obj.value(u"totalSize"_s).toDouble(-1)), obj.value(u"error"_s).toString());
         watch(download);
         m_downloads.append(download);
-        // Interrupted downloads come back stopped; the user resumes them.
     }
 }
 
-void Download::MediaDownloadManager::store() const
+void Download::MediaDownloadManager::scheduleStore()
+{
+    if (!m_shuttingDown)
+        m_storeTimer->start();
+}
+
+void Download::MediaDownloadManager::storeNow() const
 {
     QJsonArray array;
     for (const MediaDownload *download : m_downloads)
@@ -230,26 +300,31 @@ void Download::MediaDownloadManager::store() const
     }
 
     const QByteArray data = QJsonDocument(array).toJson(QJsonDocument::Compact);
-    const auto result = Utils::IO::saveToFile(stateFilePath(), data);
-    Q_UNUSED(result);
+    if (const auto result = Utils::IO::saveToFile(stateFilePath(), data); !result)
+        LogMsg(tr("Could not save the media downloads list: %1").arg(result.error()), Log::WARNING);
 }
 
 void Download::MediaDownloadManager::watch(MediaDownload *download)
 {
     connect(download, &MediaDownload::updated, this, [this](MediaDownload *d)
     {
+        invalidateQueuePositions();
         emit downloadUpdated(d);
-        if (d->isFinished())
-        {
-            store();
-            startNextQueued();
-        }
+        // Progress ticks are not worth saving; state changes are.
+        if (!d->isActive())
+            scheduleStore();
     });
-    connect(download, &MediaDownload::finished, this, [this](MediaDownload *)
-    {
-        store();
-        startNextQueued();
-    });
+    connect(download, &MediaDownload::finished, this, &MediaDownloadManager::onDownloadFinished);
+}
+
+void Download::MediaDownloadManager::onDownloadFinished(MediaDownload *download)
+{
+    if (m_shuttingDown)
+        return;
+    scheduleStore();
+    if (download->state() == DownloadState::Completed)
+        emit downloadCompleted(download);
+    startNextQueued();
 }
 
 int Download::MediaDownloadManager::activeCount() const
@@ -257,7 +332,7 @@ int Download::MediaDownloadManager::activeCount() const
     int count = 0;
     for (const MediaDownload *download : m_downloads)
     {
-        if ((download->state() == DownloadState::Downloading) || (download->state() == DownloadState::Moving))
+        if (download->isActive())
             ++count;
     }
     return count;
@@ -265,7 +340,10 @@ int Download::MediaDownloadManager::activeCount() const
 
 void Download::MediaDownloadManager::startNextQueued()
 {
-    const int limit = m_options.maxActiveDownloads;
+    if (m_shuttingDown)
+        return;
+
+    const int limit = m_maxActiveDownloads.get(3);
     for (MediaDownload *download : asConst(m_downloads))
     {
         if ((limit > 0) && (activeCount() >= limit))
@@ -275,100 +353,31 @@ void Download::MediaDownloadManager::startNextQueued()
     }
 }
 
-namespace
-{
-    QString optionKey(const QString &name)
-    {
-        return u"MediaDownload/"_s + name;
-    }
-}
-
-void Download::MediaDownloadManager::loadOptions()
-{
-    const auto *s = SettingsStorage::instance();
-    const MediaDownloadOptions d;
-    m_options.filenameTemplate = s->loadValue(optionKey(u"FilenameTemplate"_s), d.filenameTemplate);
-    m_options.mergeFormat = s->loadValue(optionKey(u"MergeFormat"_s), d.mergeFormat);
-    m_options.extractAudio = s->loadValue(optionKey(u"ExtractAudio"_s), d.extractAudio);
-    m_options.audioFormat = s->loadValue(optionKey(u"AudioFormat"_s), d.audioFormat);
-    m_options.writeSubs = s->loadValue(optionKey(u"WriteSubs"_s), d.writeSubs);
-    m_options.writeAutoSubs = s->loadValue(optionKey(u"WriteAutoSubs"_s), d.writeAutoSubs);
-    m_options.subLangs = s->loadValue(optionKey(u"SubLangs"_s), d.subLangs);
-    m_options.embedSubs = s->loadValue(optionKey(u"EmbedSubs"_s), d.embedSubs);
-    m_options.embedThumbnail = s->loadValue(optionKey(u"EmbedThumbnail"_s), d.embedThumbnail);
-    m_options.embedMetadata = s->loadValue(optionKey(u"EmbedMetadata"_s), d.embedMetadata);
-    m_options.embedChapters = s->loadValue(optionKey(u"EmbedChapters"_s), d.embedChapters);
-    m_options.writeThumbnail = s->loadValue(optionKey(u"WriteThumbnail"_s), d.writeThumbnail);
-    m_options.sponsorBlock = s->loadValue(optionKey(u"SponsorBlock"_s), d.sponsorBlock);
-    m_options.maxActiveDownloads = s->loadValue(optionKey(u"MaxActiveDownloads"_s), d.maxActiveDownloads);
-    m_options.rateLimitKiB = s->loadValue(optionKey(u"RateLimitKiB"_s), d.rateLimitKiB);
-    m_options.concurrentFragments = s->loadValue(optionKey(u"ConcurrentFragments"_s), d.concurrentFragments);
-    m_options.cookiesFromBrowser = s->loadValue(optionKey(u"CookiesFromBrowser"_s), d.cookiesFromBrowser);
-    m_options.ffmpegPath = s->loadValue(optionKey(u"FfmpegPath"_s), d.ffmpegPath);
-    m_options.extraArguments = s->loadValue(optionKey(u"ExtraArguments"_s), d.extraArguments);
-    m_options.showAddDialog = s->loadValue(optionKey(u"ShowAddDialog"_s), d.showAddDialog);
-    m_options.useCookiesFile = s->loadValue(optionKey(u"UseCookiesFile"_s), d.useCookiesFile);
-}
-
-void Download::MediaDownloadManager::saveOptions() const
-{
-    auto *s = SettingsStorage::instance();
-    s->storeValue(optionKey(u"FilenameTemplate"_s), m_options.filenameTemplate);
-    s->storeValue(optionKey(u"MergeFormat"_s), m_options.mergeFormat);
-    s->storeValue(optionKey(u"ExtractAudio"_s), m_options.extractAudio);
-    s->storeValue(optionKey(u"AudioFormat"_s), m_options.audioFormat);
-    s->storeValue(optionKey(u"WriteSubs"_s), m_options.writeSubs);
-    s->storeValue(optionKey(u"WriteAutoSubs"_s), m_options.writeAutoSubs);
-    s->storeValue(optionKey(u"SubLangs"_s), m_options.subLangs);
-    s->storeValue(optionKey(u"EmbedSubs"_s), m_options.embedSubs);
-    s->storeValue(optionKey(u"EmbedThumbnail"_s), m_options.embedThumbnail);
-    s->storeValue(optionKey(u"EmbedMetadata"_s), m_options.embedMetadata);
-    s->storeValue(optionKey(u"EmbedChapters"_s), m_options.embedChapters);
-    s->storeValue(optionKey(u"WriteThumbnail"_s), m_options.writeThumbnail);
-    s->storeValue(optionKey(u"SponsorBlock"_s), m_options.sponsorBlock);
-    s->storeValue(optionKey(u"MaxActiveDownloads"_s), m_options.maxActiveDownloads);
-    s->storeValue(optionKey(u"RateLimitKiB"_s), m_options.rateLimitKiB);
-    s->storeValue(optionKey(u"ConcurrentFragments"_s), m_options.concurrentFragments);
-    s->storeValue(optionKey(u"CookiesFromBrowser"_s), m_options.cookiesFromBrowser);
-    s->storeValue(optionKey(u"FfmpegPath"_s), m_options.ffmpegPath);
-    s->storeValue(optionKey(u"ExtraArguments"_s), m_options.extraArguments);
-    s->storeValue(optionKey(u"ShowAddDialog"_s), m_options.showAddDialog);
-    s->storeValue(optionKey(u"UseCookiesFile"_s), m_options.useCookiesFile);
-}
-
-Download::MediaDownloadOptions Download::MediaDownloadManager::options() const
-{
-    return m_options;
-}
-
-void Download::MediaDownloadManager::setOptions(const MediaDownloadOptions &options)
-{
-    m_options = options;
-    saveOptions();
-    emit optionsChanged();
-    startNextQueued(); // the limit may have been raised
-}
-
 bool Download::MediaDownloadManager::isQueueingEnabled() const
 {
-    return m_options.maxActiveDownloads > 0;
+    return m_maxActiveDownloads.get(3) > 0;
+}
+
+void Download::MediaDownloadManager::invalidateQueuePositions()
+{
+    m_queuePositionsValid = false;
 }
 
 int Download::MediaDownloadManager::queuePosition(const MediaDownload *download) const
 {
-    if (download->state() == DownloadState::Completed)
-        return 0;
-
-    int position = 0;
-    for (const MediaDownload *d : m_downloads)
+    // Cached: the queue column asks for every row on every repaint.
+    if (!m_queuePositionsValid)
     {
-        if (d->state() == DownloadState::Completed)
-            continue;
-        ++position;
-        if (d == download)
-            return position;
+        m_queuePositions.clear();
+        int position = 0;
+        for (const MediaDownload *d : m_downloads)
+        {
+            if (d->state() != DownloadState::Completed)
+                m_queuePositions.insert(d, ++position);
+        }
+        m_queuePositionsValid = true;
     }
-    return 0;
+    return m_queuePositions.value(download, 0);
 }
 
 void Download::MediaDownloadManager::moveInQueue(const QList<MediaDownload *> &downloads, const QueueMove move)
@@ -413,76 +422,52 @@ void Download::MediaDownloadManager::moveInQueue(const QList<MediaDownload *> &d
         break;
     }
 
-    store();
+    invalidateQueuePositions();
+    scheduleStore();
     emit queueChanged();
 }
 
-QString Download::MediaDownloadManager::outputTemplate() const
+Download::MediaDownloadOptions Download::MediaDownloadManager::options() const
 {
-    QString name = m_options.filenameTemplate.trimmed();
-    if (name.isEmpty())
-        name = u"%(title)s [%(id)s]"_s;
-    // Every download gets its own folder named like its file.
-    return name + u'/' + name + u".%(ext)s"_s;
+    MediaDownloadOptions o;
+    o.maxActiveDownloads = m_maxActiveDownloads.get(3);
+    o.rateLimitKiB = m_rateLimitKiB.get(0);
+    o.cookiesFromBrowser = m_cookiesFromBrowser.get();
+    o.useCookiesFile = m_useCookiesFile.get(true);
+    o.showAddDialog = m_showAddDialog.get(true);
+    o.watchClipboard = m_watchClipboard.get(false);
+    o.notifyOnCompletion = m_notifyOnCompletion.get(true);
+    return o;
 }
 
-QStringList Download::MediaDownloadManager::engineArguments() const
+void Download::MediaDownloadManager::setOptions(const MediaDownloadOptions &o)
 {
-    const MediaDownloadOptions &o = m_options;
-    QStringList args;
+    m_maxActiveDownloads = o.maxActiveDownloads;
+    m_rateLimitKiB = o.rateLimitKiB;
+    m_cookiesFromBrowser = o.cookiesFromBrowser;
+    m_useCookiesFile = o.useCookiesFile;
+    m_showAddDialog = o.showAddDialog;
+    m_watchClipboard = o.watchClipboard;
+    m_notifyOnCompletion = o.notifyOnCompletion;
+    notifyOptionsChanged();
+}
 
-    if (o.extractAudio)
-        args << u"-x"_s << u"--audio-format"_s << (o.audioFormat.isEmpty() ? u"best"_s : o.audioFormat);
-    else if (!o.mergeFormat.isEmpty())
-        args << u"--merge-output-format"_s << o.mergeFormat;
+void Download::MediaDownloadManager::notifyOptionsChanged()
+{
+    updateSharedSettings();
+    emit optionsChanged();
+    startNextQueued(); // the limit may have been raised
+}
 
-    if (o.writeSubs)
-        args << u"--write-subs"_s;
-    if (o.writeAutoSubs)
-        args << u"--write-auto-subs"_s;
-    if ((o.writeSubs || o.writeAutoSubs || o.embedSubs) && !o.subLangs.trimmed().isEmpty())
-        args << u"--sub-langs"_s << o.subLangs.trimmed();
-    if (o.embedSubs)
-        args << u"--embed-subs"_s;
-
-    if (o.writeThumbnail)
-        args << u"--write-thumbnail"_s;
-    if (o.embedThumbnail)
-        args << u"--embed-thumbnail"_s;
-    if (o.embedMetadata)
-        args << u"--embed-metadata"_s;
-    if (o.embedChapters)
-        args << u"--embed-chapters"_s;
-    if (o.sponsorBlock)
-        args << u"--sponsorblock-remove"_s << u"default"_s;
-
-    if (o.rateLimitKiB > 0)
-        args << u"-r"_s << (QString::number(o.rateLimitKiB) + u'K');
-    if (o.concurrentFragments > 1)
-        args << u"-N"_s << QString::number(o.concurrentFragments);
-    args << probeArguments();
-    if (!o.ffmpegPath.isEmpty())
-        args << u"--ffmpeg-location"_s << o.ffmpegPath.toString();
-
-    if (!o.extraArguments.trimmed().isEmpty())
-        args << QProcess::splitCommand(o.extraArguments);
-
-    return args;
+void Download::MediaDownloadManager::updateSharedSettings()
+{
+    m_shared.cookiesFile = cookiesFile();
+    m_shared.useCookiesFile = m_useCookiesFile.get(true);
+    m_shared.cookiesFromBrowser = m_cookiesFromBrowser.get();
+    m_shared.rateLimitKiB = m_rateLimitKiB.get(0);
 }
 
 Path Download::MediaDownloadManager::cookiesFile() const
 {
     return specialFolderLocation(SpecialFolder::Data) / Path(u"yt-dlp-cookies.txt"_s);
-}
-
-QStringList Download::MediaDownloadManager::probeArguments() const
-{
-    // Saved cookies (captured or imported) take precedence over reading a
-    // browser on every run.
-    QStringList args;
-    if (const Path cookies = cookiesFile(); m_options.useCookiesFile && cookies.exists())
-        args << u"--cookies"_s << cookies.toString();
-    else if (!m_options.cookiesFromBrowser.isEmpty())
-        args << u"--cookies-from-browser"_s << m_options.cookiesFromBrowser;
-    return args;
 }

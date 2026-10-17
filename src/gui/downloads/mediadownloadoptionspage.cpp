@@ -1,3 +1,31 @@
+/*
+ * Bittorrent Client using Qt and libtorrent.
+ * Copyright (C) 2026  qBittorrent Modern UI fork contributors
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ *
+ * In addition, as a special exception, the copyright holders give permission to
+ * link this program with the OpenSSL project's "OpenSSL" library (or with
+ * modified versions of it that use the same license as the "OpenSSL" library),
+ * and distribute the linked executables. You must obey the GNU General Public
+ * License in all respects for all of the code used other than "OpenSSL".  If you
+ * modify file(s), you may extend this exception to your version of the file(s),
+ * but you are not obligated to do so. If you do not wish to do so, delete this
+ * exception statement from your version.
+ */
+
 #include "mediadownloadoptionspage.h"
 
 #include <QCheckBox>
@@ -13,79 +41,62 @@
 #include <QVBoxLayout>
 
 #include "base/downloads/mediadownloadmanager.h"
+#include "base/downloads/ytdlpengine.h"
 #include "base/path.h"
 #include "cookiecapturedialog.h"
+#include "enginestatuswidget.h"
 #include "mediaformatpresets.h"
+#include "optionspagehelpers.h"
 
 using namespace Qt::Literals::StringLiterals;
-
-namespace
-{
-    // A line edit with a "Browse..." button that picks a file or a directory.
-    QWidget *makePathPicker(QLineEdit *&edit, QWidget *parent, const bool pickDirectory, const QString &caption)
-    {
-        auto *container = new QWidget(parent);
-        auto *layout = new QHBoxLayout(container);
-        layout->setContentsMargins(0, 0, 0, 0);
-        edit = new QLineEdit(container);
-        auto *browse = new QPushButton(QObject::tr("Browse..."), container);
-        layout->addWidget(edit);
-        layout->addWidget(browse);
-        QObject::connect(browse, &QPushButton::clicked, container, [edit, parent, pickDirectory, caption]
-        {
-            const QString picked = pickDirectory
-                ? QFileDialog::getExistingDirectory(parent, caption, edit->text())
-                : QFileDialog::getOpenFileName(parent, caption, edit->text());
-            if (!picked.isEmpty())
-                edit->setText(picked);
-        });
-        return container;
-    }
-}
 
 MediaDownloadOptionsPage::MediaDownloadOptionsPage(QWidget *parent)
     : QWidget(parent)
 {
     auto *mainLayout = new QVBoxLayout(this);
-
-    const auto addGroup = [this, mainLayout](const QString &title) -> QFormLayout *
-    {
-        auto *box = new QGroupBox(title, this);
-        auto *form = new QFormLayout(box);
-        mainLayout->addWidget(box);
-        return form;
-    };
+    auto *manager = Download::MediaDownloadManager::instance();
 
     // --- Engine
-    QFormLayout *engine = addGroup(tr("Engine"));
-    engine->addRow(tr("yt-dlp executable:"), makePathPicker(m_enginePathEdit, this, false, tr("Select the yt-dlp executable")));
+    QFormLayout *engine = OptionsPageHelpers::addGroup(this, mainLayout, tr("Engine"));
+    engine->addRow(tr("yt-dlp executable:"), OptionsPageHelpers::makePathPicker(m_enginePathEdit, this, false, tr("Select the yt-dlp executable")));
     m_enginePathEdit->setPlaceholderText(tr("Leave empty to use yt-dlp from PATH"));
-    engine->addRow(tr("FFmpeg location:"), makePathPicker(m_ffmpegPathEdit, this, false, tr("Select the FFmpeg executable")));
+    m_engineStatus = new EngineStatusWidget(manager->ytDlp()
+        , u"https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"_s, u"yt-dlp.exe"_s
+        , [this, manager](const Path &path)
+    {
+        // Applied right away so the status can check the new executable.
+        Download::YtDlpOptions options = manager->ytDlp()->options();
+        options.executable = path;
+        manager->ytDlp()->setOptions(options);
+        m_enginePathEdit->setText(path.toString());
+    }, this);
+    engine->addRow(tr("Status:"), m_engineStatus);
+    engine->addRow(tr("FFmpeg location:"), OptionsPageHelpers::makePathPicker(m_ffmpegPathEdit, this, false, tr("Select the FFmpeg executable")));
     m_ffmpegPathEdit->setPlaceholderText(tr("Leave empty to use FFmpeg from PATH (needed to merge and convert)"));
 
-    // --- Saving
-    QFormLayout *saving = addGroup(tr("Saving"));
+    // --- Saving (shared)
+    QFormLayout *saving = OptionsPageHelpers::addGroup(this, mainLayout, tr("Saving (yt-dlp and gallery-dl)"));
     m_useTorrentFolders = new QCheckBox(tr("Use the same folders as torrents"), this);
     saving->addRow(m_useTorrentFolders);
-    saving->addRow(tr("Completed folder:"), makePathPicker(m_downloadFolderEdit, this, true, tr("Select the completed-downloads folder")));
-    saving->addRow(tr("Incomplete folder:"), makePathPicker(m_tempFolderEdit, this, true, tr("Select the temporary (incomplete) folder")));
+    saving->addRow(tr("Completed folder:"), OptionsPageHelpers::makePathPicker(m_downloadFolderEdit, this, true, tr("Select the completed-downloads folder")));
+    saving->addRow(tr("Incomplete folder:"), OptionsPageHelpers::makePathPicker(m_tempFolderEdit, this, true, tr("Select the temporary (incomplete) folder")));
     m_filenameTemplateEdit = new QLineEdit(this);
     m_filenameTemplateEdit->setPlaceholderText(u"%(title)s [%(id)s]"_s);
     m_filenameTemplateEdit->setToolTip(tr("yt-dlp output template without extension. Each download gets its own folder with this name."));
-    saving->addRow(tr("File name:"), m_filenameTemplateEdit);
+    saving->addRow(tr("yt-dlp file name:"), m_filenameTemplateEdit);
 
     // --- Quality
-    QFormLayout *quality = addGroup(tr("Quality"));
+    QFormLayout *quality = OptionsPageHelpers::addGroup(this, mainLayout, tr("Quality"));
     m_qualityCombo = new QComboBox(this);
-    for (const MediaFormatPreset &preset : mediaFormatPresets())
-        m_qualityCombo->addItem(MediaFormatPreset::tr(preset.label));
+    for (const MediaFormatPreset &preset : MediaFormatPreset::all())
+        m_qualityCombo->addItem(preset.label());
     quality->addRow(tr("Video quality:"), m_qualityCombo);
-    m_showAddDialog = new QCheckBox(tr("Show the formats and let me choose when adding a link"), this);
-    quality->addRow(m_showAddDialog);
     m_customFormatEdit = new QLineEdit(this);
     m_customFormatEdit->setPlaceholderText(u"bestvideo+bestaudio/best"_s);
     m_customFormatEdit->setToolTip(tr("Passed to yt-dlp's -f option."));
     quality->addRow(tr("Custom format:"), m_customFormatEdit);
+    m_showAddDialog = new QCheckBox(tr("Show the formats and let me choose when adding a link"), this);
+    quality->addRow(m_showAddDialog);
     m_mergeFormatCombo = new QComboBox(this);
     m_mergeFormatCombo->addItem(tr("Automatic"), QString());
     for (const QString &container : {u"mp4"_s, u"mkv"_s, u"webm"_s, u"mov"_s})
@@ -104,7 +115,7 @@ MediaDownloadOptionsPage::MediaDownloadOptionsPage(QWidget *parent)
     quality->addRow(tr("Audio:"), audioRow);
 
     // --- Subtitles and metadata
-    QFormLayout *meta = addGroup(tr("Subtitles and metadata"));
+    QFormLayout *meta = OptionsPageHelpers::addGroup(this, mainLayout, tr("Subtitles and metadata"));
     m_writeSubs = new QCheckBox(tr("Download subtitles"), this);
     m_writeAutoSubs = new QCheckBox(tr("Include automatic subtitles"), this);
     m_embedSubs = new QCheckBox(tr("Embed subtitles in the video"), this);
@@ -125,8 +136,8 @@ MediaDownloadOptionsPage::MediaDownloadOptionsPage(QWidget *parent)
     meta->addRow(m_embedChapters);
     meta->addRow(m_sponsorBlock);
 
-    // --- Network and queue
-    QFormLayout *network = addGroup(tr("Network and queue"));
+    // --- Queue and network (shared)
+    QFormLayout *network = OptionsPageHelpers::addGroup(this, mainLayout, tr("Queue and network (yt-dlp and gallery-dl)"));
     m_maxActiveSpin = new QSpinBox(this);
     m_maxActiveSpin->setRange(0, 50);
     m_maxActiveSpin->setSpecialValueText(tr("Unlimited"));
@@ -140,17 +151,16 @@ MediaDownloadOptionsPage::MediaDownloadOptionsPage(QWidget *parent)
     m_fragmentsSpin = new QSpinBox(this);
     m_fragmentsSpin->setRange(1, 32);
     m_fragmentsSpin->setToolTip(tr("Number of fragments of a stream downloaded in parallel (DASH/HLS)."));
-    network->addRow(tr("Concurrent fragments:"), m_fragmentsSpin);
-    m_cookiesCombo = new QComboBox(this);
-    m_cookiesCombo->addItem(tr("None"), QString());
-    for (const QString &browser : {u"chrome"_s, u"edge"_s, u"firefox"_s, u"brave"_s, u"opera"_s, u"vivaldi"_s, u"chromium"_s, u"whale"_s})
-        m_cookiesCombo->addItem(browser, browser);
-    m_cookiesCombo->setToolTip(tr("Read the browser's cookies on every download (used when no saved cookies are in use)."));
+    network->addRow(tr("Concurrent fragments (yt-dlp):"), m_fragmentsSpin);
+    m_watchClipboard = new QCheckBox(tr("Offer to download links copied to the clipboard"), this);
+    network->addRow(m_watchClipboard);
+    m_notifyOnCompletion = new QCheckBox(tr("Show a notification when a download completes"), this);
+    network->addRow(m_notifyOnCompletion);
 
-    // --- Cookies
-    QFormLayout *cookies = addGroup(tr("Cookies"));
+    // --- Cookies (shared)
+    QFormLayout *cookies = OptionsPageHelpers::addGroup(this, mainLayout, tr("Cookies (yt-dlp and gallery-dl)"));
     m_useCookiesFile = new QCheckBox(tr("Use saved cookies"), this);
-    m_useCookiesFile->setToolTip(tr("Needed for age-restricted, members-only or private videos."));
+    m_useCookiesFile->setToolTip(tr("Needed for age-restricted, members-only or private media."));
     cookies->addRow(m_useCookiesFile);
     m_cookiesStatus = new QLabel(this);
     m_cookiesStatus->setWordWrap(true);
@@ -161,6 +171,11 @@ MediaDownloadOptionsPage::MediaDownloadOptionsPage(QWidget *parent)
     cookiesRowLayout->addWidget(m_cookiesStatus, 1);
     cookiesRowLayout->addWidget(cookiesButton);
     cookies->addRow(tr("Saved cookies:"), cookiesRow);
+    m_cookiesCombo = new QComboBox(this);
+    m_cookiesCombo->addItem(tr("None"), QString());
+    for (const QString &browser : {u"chrome"_s, u"edge"_s, u"firefox"_s, u"brave"_s, u"opera"_s, u"vivaldi"_s, u"chromium"_s, u"whale"_s})
+        m_cookiesCombo->addItem(browser, browser);
+    m_cookiesCombo->setToolTip(tr("Read the browser's cookies on every download (used when no saved cookies are in use)."));
     cookies->addRow(tr("Or read live from:"), m_cookiesCombo);
     connect(cookiesButton, &QPushButton::clicked, this, [this]
     {
@@ -176,31 +191,17 @@ MediaDownloadOptionsPage::MediaDownloadOptionsPage(QWidget *parent)
     });
 
     // --- Advanced
-    QFormLayout *advanced = addGroup(tr("Advanced"));
+    QFormLayout *advanced = OptionsPageHelpers::addGroup(this, mainLayout, tr("Advanced"));
     m_extraArgsEdit = new QLineEdit(this);
-    m_extraArgsEdit->setPlaceholderText(u"--no-mtime --limit-rate 2M"_s);
+    m_extraArgsEdit->setPlaceholderText(u"--no-mtime --retries 20"_s);
     advanced->addRow(tr("Extra yt-dlp arguments:"), m_extraArgsEdit);
 
     mainLayout->addStretch();
 
     load();
 
-    for (QWidget *w : {static_cast<QWidget *>(m_enginePathEdit), static_cast<QWidget *>(m_ffmpegPathEdit)
-            , static_cast<QWidget *>(m_useTorrentFolders), static_cast<QWidget *>(m_downloadFolderEdit)
-            , static_cast<QWidget *>(m_tempFolderEdit), static_cast<QWidget *>(m_filenameTemplateEdit)
-            , static_cast<QWidget *>(m_qualityCombo), static_cast<QWidget *>(m_showAddDialog), static_cast<QWidget *>(m_customFormatEdit)
-            , static_cast<QWidget *>(m_mergeFormatCombo), static_cast<QWidget *>(m_extractAudio)
-            , static_cast<QWidget *>(m_audioFormatCombo), static_cast<QWidget *>(m_writeSubs)
-            , static_cast<QWidget *>(m_writeAutoSubs), static_cast<QWidget *>(m_subLangsEdit)
-            , static_cast<QWidget *>(m_embedSubs), static_cast<QWidget *>(m_writeThumbnail)
-            , static_cast<QWidget *>(m_embedThumbnail), static_cast<QWidget *>(m_embedMetadata)
-            , static_cast<QWidget *>(m_embedChapters), static_cast<QWidget *>(m_sponsorBlock)
-            , static_cast<QWidget *>(m_maxActiveSpin), static_cast<QWidget *>(m_rateLimitSpin)
-            , static_cast<QWidget *>(m_fragmentsSpin), static_cast<QWidget *>(m_cookiesCombo), static_cast<QWidget *>(m_useCookiesFile)
-            , static_cast<QWidget *>(m_extraArgsEdit)})
-    {
-        watch(w);
-    }
+    for (QWidget *widget : findChildren<QWidget *>())
+        watch(widget);
 }
 
 void MediaDownloadOptionsPage::watch(QWidget *widget)
@@ -221,15 +222,13 @@ void MediaDownloadOptionsPage::updateEnabledState()
     m_downloadFolderEdit->parentWidget()->setEnabled(!useTorrent);
     m_tempFolderEdit->parentWidget()->setEnabled(!useTorrent);
 
-    const bool custom = (m_qualityCombo->currentIndex() == (mediaFormatPresets().size() - 1));
-    m_customFormatEdit->setEnabled(custom);
+    m_customFormatEdit->setEnabled(m_qualityCombo->currentIndex() == MediaFormatPreset::customIndex());
 
     const bool audioOnly = m_extractAudio->isChecked();
     m_audioFormatCombo->setEnabled(audioOnly);
     m_mergeFormatCombo->setEnabled(!audioOnly);
 
-    const bool subs = m_writeSubs->isChecked() || m_writeAutoSubs->isChecked() || m_embedSubs->isChecked();
-    m_subLangsEdit->setEnabled(subs);
+    m_subLangsEdit->setEnabled(m_writeSubs->isChecked() || m_writeAutoSubs->isChecked() || m_embedSubs->isChecked());
 }
 
 void MediaDownloadOptionsPage::load()
@@ -238,51 +237,42 @@ void MediaDownloadOptionsPage::load()
     if (!manager)
         return;
 
-    m_enginePathEdit->setText(manager->enginePath().toString());
-
     const Path downloadOverride = manager->downloadFolderOverride();
     const Path tempOverride = manager->tempFolderOverride();
     m_useTorrentFolders->setChecked(downloadOverride.isEmpty() && tempOverride.isEmpty());
     m_downloadFolderEdit->setText(downloadOverride.toString());
     m_tempFolderEdit->setText(tempOverride.toString());
 
-    // Map the stored format onto a preset, falling back to "Custom".
-    const QString format = manager->defaultFormat();
-    const QList<MediaFormatPreset> &presets = mediaFormatPresets();
-    int presetIndex = static_cast<int>(presets.size() - 1);
-    for (int i = 0; i < (presets.size() - 1); ++i)
-    {
-        if (presets.at(i).format == format)
-        {
-            presetIndex = i;
-            break;
-        }
-    }
-    m_qualityCombo->setCurrentIndex(presetIndex);
-    m_customFormatEdit->setText((presetIndex == (presets.size() - 1)) ? format : QString());
+    const Download::YtDlpOptions y = manager->ytDlp()->options();
+    m_enginePathEdit->setText(y.executable.toString());
+    m_ffmpegPathEdit->setText(y.ffmpegPath.toString());
+    m_filenameTemplateEdit->setText(y.filenameTemplate);
+    const int preset = MediaFormatPreset::indexOf(y.defaultFormat);
+    m_qualityCombo->setCurrentIndex(preset);
+    m_customFormatEdit->setText((preset == MediaFormatPreset::customIndex()) ? y.defaultFormat : QString());
+    m_mergeFormatCombo->setCurrentIndex(std::max(0, m_mergeFormatCombo->findData(y.mergeFormat)));
+    m_extractAudio->setChecked(y.extractAudio);
+    m_audioFormatCombo->setCurrentIndex(std::max(0, m_audioFormatCombo->findData(y.audioFormat)));
+    m_writeSubs->setChecked(y.writeSubs);
+    m_writeAutoSubs->setChecked(y.writeAutoSubs);
+    m_subLangsEdit->setText(y.subLangs);
+    m_embedSubs->setChecked(y.embedSubs);
+    m_writeThumbnail->setChecked(y.writeThumbnail);
+    m_embedThumbnail->setChecked(y.embedThumbnail);
+    m_embedMetadata->setChecked(y.embedMetadata);
+    m_embedChapters->setChecked(y.embedChapters);
+    m_sponsorBlock->setChecked(y.sponsorBlock);
+    m_fragmentsSpin->setValue(y.concurrentFragments);
+    m_extraArgsEdit->setText(y.extraArguments);
 
     const Download::MediaDownloadOptions o = manager->options();
-    m_ffmpegPathEdit->setText(o.ffmpegPath.toString());
-    m_filenameTemplateEdit->setText(o.filenameTemplate);
-    m_mergeFormatCombo->setCurrentIndex(std::max(0, m_mergeFormatCombo->findData(o.mergeFormat)));
-    m_extractAudio->setChecked(o.extractAudio);
-    m_audioFormatCombo->setCurrentIndex(std::max(0, m_audioFormatCombo->findData(o.audioFormat)));
-    m_writeSubs->setChecked(o.writeSubs);
-    m_writeAutoSubs->setChecked(o.writeAutoSubs);
-    m_subLangsEdit->setText(o.subLangs);
-    m_embedSubs->setChecked(o.embedSubs);
-    m_writeThumbnail->setChecked(o.writeThumbnail);
-    m_embedThumbnail->setChecked(o.embedThumbnail);
-    m_embedMetadata->setChecked(o.embedMetadata);
-    m_embedChapters->setChecked(o.embedChapters);
-    m_sponsorBlock->setChecked(o.sponsorBlock);
+    m_showAddDialog->setChecked(o.showAddDialog);
     m_maxActiveSpin->setValue(o.maxActiveDownloads);
     m_rateLimitSpin->setValue(o.rateLimitKiB);
-    m_fragmentsSpin->setValue(o.concurrentFragments);
-    m_cookiesCombo->setCurrentIndex(std::max(0, m_cookiesCombo->findData(o.cookiesFromBrowser)));
-    m_extraArgsEdit->setText(o.extraArguments);
-    m_showAddDialog->setChecked(o.showAddDialog);
+    m_watchClipboard->setChecked(o.watchClipboard);
+    m_notifyOnCompletion->setChecked(o.notifyOnCompletion);
     m_useCookiesFile->setChecked(o.useCookiesFile);
+    m_cookiesCombo->setCurrentIndex(std::max(0, m_cookiesCombo->findData(o.cookiesFromBrowser)));
     m_cookiesStatus->setText(CookieCaptureDialog::savedCookiesSummary());
 
     updateEnabledState();
@@ -293,8 +283,6 @@ void MediaDownloadOptionsPage::save() const
     auto *manager = Download::MediaDownloadManager::instance();
     if (!manager)
         return;
-
-    manager->setEnginePath(Path(m_enginePathEdit->text().trimmed()));
 
     if (m_useTorrentFolders->isChecked())
     {
@@ -307,31 +295,38 @@ void MediaDownloadOptionsPage::save() const
         manager->setTempFolderOverride(Path(m_tempFolderEdit->text().trimmed()));
     }
 
-    const int presetIndex = m_qualityCombo->currentIndex();
-    const bool custom = (presetIndex == (mediaFormatPresets().size() - 1));
-    manager->setDefaultFormat(custom ? m_customFormatEdit->text().trimmed() : mediaFormatPresets().value(presetIndex).format);
+    Download::YtDlpOptions y = manager->ytDlp()->options();
+    y.executable = Path(m_enginePathEdit->text().trimmed());
+    y.ffmpegPath = Path(m_ffmpegPathEdit->text().trimmed());
+    y.filenameTemplate = m_filenameTemplateEdit->text().trimmed();
+    const int preset = m_qualityCombo->currentIndex();
+    y.defaultFormat = (preset == MediaFormatPreset::customIndex())
+        ? m_customFormatEdit->text().trimmed() : MediaFormatPreset::all().value(preset).format;
+    y.mergeFormat = m_mergeFormatCombo->currentData().toString();
+    y.extractAudio = m_extractAudio->isChecked();
+    y.audioFormat = m_audioFormatCombo->currentData().toString();
+    y.writeSubs = m_writeSubs->isChecked();
+    y.writeAutoSubs = m_writeAutoSubs->isChecked();
+    y.subLangs = m_subLangsEdit->text().trimmed();
+    y.embedSubs = m_embedSubs->isChecked();
+    y.writeThumbnail = m_writeThumbnail->isChecked();
+    y.embedThumbnail = m_embedThumbnail->isChecked();
+    y.embedMetadata = m_embedMetadata->isChecked();
+    y.embedChapters = m_embedChapters->isChecked();
+    y.sponsorBlock = m_sponsorBlock->isChecked();
+    y.concurrentFragments = m_fragmentsSpin->value();
+    y.extraArguments = m_extraArgsEdit->text().trimmed();
+    manager->ytDlp()->setOptions(y);
 
-    Download::MediaDownloadOptions o;
-    o.ffmpegPath = Path(m_ffmpegPathEdit->text().trimmed());
-    o.filenameTemplate = m_filenameTemplateEdit->text().trimmed();
-    o.mergeFormat = m_mergeFormatCombo->currentData().toString();
-    o.extractAudio = m_extractAudio->isChecked();
-    o.audioFormat = m_audioFormatCombo->currentData().toString();
-    o.writeSubs = m_writeSubs->isChecked();
-    o.writeAutoSubs = m_writeAutoSubs->isChecked();
-    o.subLangs = m_subLangsEdit->text().trimmed();
-    o.embedSubs = m_embedSubs->isChecked();
-    o.writeThumbnail = m_writeThumbnail->isChecked();
-    o.embedThumbnail = m_embedThumbnail->isChecked();
-    o.embedMetadata = m_embedMetadata->isChecked();
-    o.embedChapters = m_embedChapters->isChecked();
-    o.sponsorBlock = m_sponsorBlock->isChecked();
+    Download::MediaDownloadOptions o = manager->options();
+    o.showAddDialog = m_showAddDialog->isChecked();
     o.maxActiveDownloads = m_maxActiveSpin->value();
     o.rateLimitKiB = m_rateLimitSpin->value();
-    o.concurrentFragments = m_fragmentsSpin->value();
-    o.cookiesFromBrowser = m_cookiesCombo->currentData().toString();
-    o.extraArguments = m_extraArgsEdit->text().trimmed();
-    o.showAddDialog = m_showAddDialog->isChecked();
+    o.watchClipboard = m_watchClipboard->isChecked();
+    o.notifyOnCompletion = m_notifyOnCompletion->isChecked();
     o.useCookiesFile = m_useCookiesFile->isChecked();
+    o.cookiesFromBrowser = m_cookiesCombo->currentData().toString();
     manager->setOptions(o);
+
+    m_engineStatus->refresh();
 }

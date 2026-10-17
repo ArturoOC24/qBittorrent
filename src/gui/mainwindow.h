@@ -40,6 +40,8 @@
 
 class QCloseEvent;
 class QComboBox;
+class QDragEnterEvent;
+class QDropEvent;
 class QFileSystemWatcher;
 class QSplitter;
 class QString;
@@ -161,6 +163,13 @@ private slots:
     // Routes links to torrents or media downloads. With `interactive` false
     // (links from a list file) media links skip the per-link add dialog.
     void addLinks(const QStringList &urlList, bool interactive);
+    // Reads links from .txt/.csv lists and adds them after a confirmation.
+    void addLinkListFiles(const QStringList &files);
+    void onClipboardChanged();
+    void offerPendingClipboardLink();
+#ifdef ENABLE_MEDIADL
+    MediaDownloadsWidget *currentMediaWidget() const;
+#endif
     void updateAltSpeedsBtn(bool alternative);
     void updateNbTorrents();
     void handleRSSUnreadCountUpdated(int count);
@@ -230,6 +239,8 @@ private:
     void showEvent(QShowEvent *) override;
     void keyPressEvent(QKeyEvent *event) override;
     bool event(QEvent *e) override;
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
     void positionSpeedGraph();
     void displayRSSTab(bool enable);
@@ -285,11 +296,15 @@ private:
     TransferListFiltersWidget *m_transferListFiltersWidget = nullptr;
     PropertiesWidget *m_propertiesWidget = nullptr;
 #ifdef ENABLE_MEDIADL
-    MediaDownloadsWidget *m_mediaDownloadsWidget = nullptr;
+    MediaDownloadsWidget *m_ytDlpWidget = nullptr;
+    MediaDownloadsWidget *m_galleryDlWidget = nullptr;
     AllDownloadsWidget *m_allDownloadsWidget = nullptr;
     DownloadDetailsPanel *m_downloadDetails = nullptr;
     QAction *m_captureCookiesAction = nullptr;
 #endif
+    // Links copied in other applications, offered when the window is activated.
+    QString m_pendingClipboardLink;
+    QString m_lastOfferedLink;
     bool m_displaySpeedInTitle = false;
     bool m_forceExit = false;
     bool m_uiLocked = false;

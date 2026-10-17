@@ -300,10 +300,22 @@ endif()
 if (MEDIADL)
     target_compile_definitions(qbt_base PUBLIC ENABLE_MEDIADL)
     target_sources(qbt_base PRIVATE
+        downloads/downloadengine.h
+        downloads/downloadtypes.h
+        downloads/engineprocess.h
+        downloads/gallerydlengine.h
         downloads/mediadownload.h
         downloads/mediadownloadmanager.h
+        downloads/mediaprobe.h
+        downloads/ytdlpengine.h
+        downloads/downloadengine.cpp
+        downloads/downloadtypes.cpp
+        downloads/engineprocess.cpp
+        downloads/gallerydlengine.cpp
         downloads/mediadownload.cpp
         downloads/mediadownloadmanager.cpp
+        downloads/mediaprobe.cpp
+        downloads/ytdlpengine.cpp
     )
 endif()
 

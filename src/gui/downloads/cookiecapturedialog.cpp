@@ -1,3 +1,31 @@
+/*
+ * Bittorrent Client using Qt and libtorrent.
+ * Copyright (C) 2026  qBittorrent Modern UI fork contributors
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ *
+ * In addition, as a special exception, the copyright holders give permission to
+ * link this program with the OpenSSL project's "OpenSSL" library (or with
+ * modified versions of it that use the same license as the "OpenSSL" library),
+ * and distribute the linked executables. You must obey the GNU General Public
+ * License in all respects for all of the code used other than "OpenSSL".  If you
+ * modify file(s), you may extend this exception to your version of the file(s),
+ * but you are not obligated to do so. If you do not wish to do so, delete this
+ * exception statement from your version.
+ */
+
 #include "cookiecapturedialog.h"
 
 #include <iterator>
@@ -15,7 +43,6 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QProcess>
-#include <QProcessEnvironment>
 #include <QPushButton>
 #include <QSet>
 #include <QTimer>
@@ -26,7 +53,9 @@
 #include <tlhelp32.h>
 #endif
 
+#include "base/downloads/engineprocess.h"
 #include "base/downloads/mediadownloadmanager.h"
+#include "base/downloads/ytdlpengine.h"
 #include "base/path.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -130,7 +159,21 @@ namespace
 
 CookieCaptureDialog::CookieCaptureDialog(QWidget *parent)
     : QDialog(parent)
+    , m_process {new Download::EngineProcess(this)}
 {
+    connect(m_process, &Download::EngineProcess::errorLine, this, [this](const QString &line)
+    {
+        if (line.startsWith(u"ERROR:"))
+            m_errorReason = line.mid(6).trimmed();
+    });
+    connect(m_process, &Download::EngineProcess::finished, this, &CookieCaptureDialog::onCaptureFinished);
+    connect(m_process, &Download::EngineProcess::failedToStart, this, [this]
+    {
+        setBusy(false);
+        m_resultLabel->setText(tr("Could not start yt-dlp."));
+        relaunchBrowser();
+    });
+
     setWindowTitle(tr("yt-dlp cookies"));
     resize(560, 0);
 
@@ -187,11 +230,7 @@ CookieCaptureDialog::CookieCaptureDialog(QWidget *parent)
 
 CookieCaptureDialog::~CookieCaptureDialog()
 {
-    if (m_process && (m_process->state() != QProcess::NotRunning))
-    {
-        m_process->kill();
-        m_process->waitForFinished(1000);
-    }
+    m_process->terminate();
     if (!m_tempFile.isEmpty())
         QFile::remove(m_tempFile);
     // Closed mid-capture: still give the user their browser back.
@@ -274,9 +313,9 @@ void CookieCaptureDialog::closeBrowserThenCapture(const QString &exeName)
     // Chromium browsers save the session on a normal close and reopen it with
     // --restore-last-session.
     if (exeName.compare(u"firefox.exe"_s, Qt::CaseInsensitive) == 0)
-        QProcess::execute(u"taskkill"_s, {u"/F"_s, u"/IM"_s, exeName, u"/T"_s});
+        QProcess::startDetached(u"taskkill"_s, {u"/F"_s, u"/IM"_s, exeName, u"/T"_s});
     else
-        QProcess::execute(u"taskkill"_s, {u"/IM"_s, exeName, u"/T"_s});
+        QProcess::startDetached(u"taskkill"_s, {u"/IM"_s, exeName, u"/T"_s});
 
     auto *timer = new QTimer(this);
     timer->setInterval(500);
@@ -286,7 +325,7 @@ void CookieCaptureDialog::closeBrowserThenCapture(const QString &exeName)
         *elapsed += timer->interval();
         const bool running = !runningProcessPath(exeName).isEmpty();
         if (running && (*elapsed == 6000))
-            QProcess::execute(u"taskkill"_s, {u"/F"_s, u"/IM"_s, exeName, u"/T"_s});
+            QProcess::startDetached(u"taskkill"_s, {u"/F"_s, u"/IM"_s, exeName, u"/T"_s});
         if (running && (*elapsed < 10000))
             return;
 
@@ -324,27 +363,18 @@ void CookieCaptureDialog::startCapture()
     m_tempFile = manager->cookiesFile().data() + u".capture"_s;
     QFile::remove(m_tempFile);
 
-    m_process = new QProcess(this);
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(u"PYTHONUTF8"_s, u"1"_s);
-    m_process->setProcessEnvironment(env);
-    m_process->setProgram(manager->resolvedEnginePath().toString());
-    m_process->setArguments({u"--cookies-from-browser"_s, m_browserCombo->currentData().toString()
-        , u"--cookies"_s, m_tempFile});
-    connect(m_process, &QProcess::finished, this, &CookieCaptureDialog::onCaptureFinished);
-    connect(m_process, &QProcess::errorOccurred, this, [this](const QProcess::ProcessError error)
+    const Download::EngineCommand command = manager->ytDlp()->command();
+    if (command.isEmpty())
     {
-        if (error == QProcess::FailedToStart)
-        {
-            setBusy(false);
-            m_resultLabel->setText(tr("Could not start yt-dlp."));
-            relaunchBrowser();
-        }
-    });
+        m_resultLabel->setText(tr("yt-dlp was not found. Install it or set its location in Options."));
+        relaunchBrowser();
+        return;
+    }
 
+    m_errorReason.clear();
     m_resultLabel->clear();
     setBusy(true);
-    m_process->start(QIODevice::ReadOnly);
+    m_process->start(command, {u"--cookies-from-browser"_s, m_browserCombo->currentData().toString(), u"--cookies"_s, m_tempFile});
 }
 
 void CookieCaptureDialog::onCaptureFinished()
@@ -356,13 +386,7 @@ void CookieCaptureDialog::onCaptureFinished()
     if (!manager || (stats.count == 0))
     {
         // Show yt-dlp's own reason (e.g. a locked or encrypted cookie database).
-        const QString output = QString::fromUtf8(m_process->readAllStandardError());
-        QString reason;
-        for (const QString &line : output.split(u'\n'))
-        {
-            if (line.startsWith(u"ERROR:"))
-                reason = line.mid(6).trimmed();
-        }
+        QString reason = m_errorReason;
         if (reason.isEmpty())
             reason = tr("no cookies were found");
         m_resultLabel->setText(tr("Capture failed: %1").arg(reason));

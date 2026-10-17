@@ -1,144 +1,134 @@
 /*
- * Media download manager for qBittorrent (Modern UI fork).
- * Represents a single non-torrent download (currently handled by yt-dlp).
+ * Bittorrent Client using Qt and libtorrent.
+ * Copyright (C) 2026  qBittorrent Modern UI fork contributors
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ *
+ * In addition, as a special exception, the copyright holders give permission to
+ * link this program with the OpenSSL project's "OpenSSL" library (or with
+ * modified versions of it that use the same license as the "OpenSSL" library),
+ * and distribute the linked executables. You must obey the GNU General Public
+ * License in all respects for all of the code used other than "OpenSSL".  If you
+ * modify file(s), you may extend this exception to your version of the file(s),
+ * but you are not obligated to do so. If you do not wish to do so, delete this
+ * exception statement from your version.
  */
 
 #pragma once
 
-#include <QtContainerFwd>
-#include <QDateTime>
-#include <QJsonArray>
-#include <QJsonObject>
+#include <memory>
+
 #include <QObject>
-#include <QString>
+#include <QStringList>
 
-#include "base/path.h"
-
-class QProcess;
+#include "downloadtypes.h"
 
 namespace Download
 {
-    enum class EngineType
-    {
-        YtDlp
-    };
+    class Engine;
+    class EngineProcess;
+    class EngineSession;
+    class MediaProbe;
+    struct ProbeResult;
 
-    enum class DownloadState
-    {
-        Queued,
-        Downloading,
-        Moving,
-        Completed,
-        Stopped,
-        Errored
-    };
-
-    // Persisted description of a download job.
-    struct MediaDownloadParams
-    {
-        QString id;
-        QString url;
-        EngineType engine = EngineType::YtDlp;
-        QString name;
-        Path savePath;        // final (completed) directory
-        Path tempPath;        // intermediate (incomplete) directory; empty = same as savePath
-        QString format;       // yt-dlp format selector; empty = engine default
-        Path contentPath;     // per-download folder holding the produced files (known once started)
-        Path finalFile;       // the file yt-dlp produced, once done
-        QDateTime addedOn;
-        QDateTime completedOn;
-        // What yt-dlp reported about the media: metadata and the chosen format
-        // (info), the formats actually downloaded and every format offered.
-        QJsonObject info;
-        QJsonArray requestedFormats;
-        QJsonArray availableFormats;
-
-        QJsonObject toJson() const;
-        static MediaDownloadParams fromJson(const QJsonObject &obj);
-    };
-
+    // One non-torrent download (yt-dlp video, gallery-dl gallery...). Keeps
+    // the state; everything specific to the program is done by its Engine.
     class MediaDownload final : public QObject
     {
         Q_OBJECT
         Q_DISABLE_COPY_MOVE(MediaDownload)
 
     public:
-        MediaDownload(MediaDownloadParams params, Path enginePath, QObject *parent = nullptr);
+        MediaDownload(MediaDownloadParams params, const Engine *engine, QObject *parent = nullptr);
         ~MediaDownload() override;
 
         QString id() const;
         QString url() const;
         QString name() const;
         EngineType engine() const;
+        QString engineName() const;
         DownloadState state() const;
         int progress() const;            // 0..100
         qint64 totalSize() const;        // bytes, -1 if unknown
         qint64 downloadedSize() const;   // bytes
         qint64 downloadSpeed() const;    // bytes/s
         int eta() const;                 // seconds, -1 if unknown
+        int filesDone() const;
+        int fileCount() const;           // -1 if unknown or single file
         QString errorMessage() const;
         Path savePath() const;
-        Path contentPath() const;       // folder with this download's files, may be empty
+        Path contentPath() const;        // folder with this download's files, may be empty
+        Path effectiveFolder() const;    // contentPath, or savePath before it is known
         Path finalFile() const;
+        Path mainFile() const;           // the most relevant produced file (largest non-image)
+        QString uploader() const;
         QJsonObject info() const;
         QJsonArray requestedFormats() const;
         QJsonArray availableFormats() const;
         QDateTime addedTime() const;
         QDateTime completedTime() const;
         MediaDownloadParams params() const;
+        QStringList log() const;         // recent engine output
 
         bool isFinished() const;         // completed, stopped or errored
+        bool isActive() const;           // downloading or moving
+        bool canStart() const;           // queued, stopped or errored
 
         void setName(const QString &name);
         // Moves the finished download's folder under `newSavePath`. Fails while it is running.
         bool setLocation(const Path &newSavePath);
 
-        void start();     // starts or resumes (yt-dlp continues partial files)
-        void restart();   // discards partial/previous files and downloads again
+        void start();     // starts or resumes (engines continue partial files)
+        void restart();   // discards previous files and downloads again
         void stop();
-        void enqueue();
-        // Asks yt-dlp again for the metadata and formats (e.g. after new cookies).
+        void enqueue();   // waits for a free slot (simultaneous downloads limit)
+        // Deletes the files of a stopped download: its folder (only if it is a
+        // sub-folder of the save/incomplete folder) and partial files.
+        void deleteFiles();
+
+        // Asks the engine again for the metadata and formats (e.g. after new cookies).
         void refreshInfo();
-        bool isRefreshingInfo() const;   // waits for a free slot (simultaneous downloads limit)
+        bool isRefreshingInfo() const;
 
         // Applies persisted state to a freshly created object (see MediaDownloadManager::load).
         void restoreState(DownloadState state, int progress, qint64 totalSize, const QString &errorMessage);
 
     signals:
-        void updated(MediaDownload *download);
-        void finished(MediaDownload *download);
+        void updated(Download::MediaDownload *download);
+        // Emitted once when a run ends by itself (completed or errored).
+        void finished(Download::MediaDownload *download);
 
     private:
         void setState(DownloadState state);
-        void buildProcess();
-        void onReadyReadStandardOutput();
-        void onReadyReadStandardError();
+        void appendLog(const QString &line);
+        void onOutputLine(const QString &line);
+        void onErrorLine(const QString &line);
         void onProcessFinished(int exitCode);
-        void parseLine(const QString &line);
+        void moveToSaveFolder();
+        void applyProbe(const ProbeResult &result);
 
         MediaDownloadParams m_params;
-        Path m_enginePath;
-        QProcess *m_process = nullptr;
-        QByteArray m_stdoutBuffer;
-        QByteArray m_stderrBuffer;
-        QProcess *m_infoProcess = nullptr;
+        const Engine *m_engine = nullptr;
+        EngineProcess *m_process = nullptr;
+        std::unique_ptr<EngineSession> m_session;
+        MediaProbe *m_probe = nullptr;
+        bool m_restart = false;
 
-        bool m_fresh = false;
-
-        // yt-dlp fetches video and audio as separate streams, one after another,
-        // and reports progress per stream. These fields stitch them together.
-        QList<qint64> m_streamSizes;  // announced size of each stream, -1 if unknown
-        int m_streamCount = 1;
-        int m_streamIndex = 0;
-        qint64 m_doneBytes = 0;       // bytes of the streams already finished
-        QString m_currentFile;
-        qint64 m_streamLastTotal = -1;
         DownloadState m_state = DownloadState::Queued;
-        int m_progress = 0;
-        qint64 m_totalSize = -1;
-        qint64 m_downloadedSize = 0;
-        qint64 m_downloadSpeed = 0;
-        int m_eta = -1;
+        TransferStats m_stats;
         QString m_errorMessage;
+        QStringList m_log;
     };
 }

@@ -290,27 +290,41 @@ endif()
 if (MEDIADL)
     target_sources(qbt_gui PRIVATE
         downloads/alldownloadsmodel.h
+        downloads/alldownloadswidget.h
         downloads/cookiecapturedialog.h
-        downloads/downloaddeletion.h
+        downloads/downloadactions.h
         downloads/downloaddetailspanel.h
         downloads/downloadprogressdelegate.h
         downloads/downloadsview.h
-        downloads/alldownloadswidget.h
+        downloads/downloadtext.h
+        downloads/downloadvisuals.h
+        downloads/enginestatuswidget.h
+        downloads/formatstree.h
+        downloads/gallerydloptionspage.h
         downloads/mediaadddialog.h
-        downloads/mediaformatpresets.h
         downloads/mediadownloadoptionspage.h
         downloads/mediadownloadsmodel.h
         downloads/mediadownloadswidget.h
+        downloads/mediaformatpresets.h
+        downloads/optionspagehelpers.h
         downloads/alldownloadsmodel.cpp
+        downloads/alldownloadswidget.cpp
         downloads/cookiecapturedialog.cpp
+        downloads/downloadactions.cpp
         downloads/downloaddetailspanel.cpp
         downloads/downloadprogressdelegate.cpp
         downloads/downloadsview.cpp
-        downloads/alldownloadswidget.cpp
+        downloads/downloadtext.cpp
+        downloads/downloadvisuals.cpp
+        downloads/enginestatuswidget.cpp
+        downloads/formatstree.cpp
+        downloads/gallerydloptionspage.cpp
         downloads/mediaadddialog.cpp
         downloads/mediadownloadoptionspage.cpp
         downloads/mediadownloadsmodel.cpp
         downloads/mediadownloadswidget.cpp
+        downloads/mediaformatpresets.cpp
+        downloads/optionspagehelpers.cpp
     )
 endif()
 

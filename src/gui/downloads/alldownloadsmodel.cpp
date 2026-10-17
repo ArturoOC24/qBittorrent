@@ -1,40 +1,41 @@
+/*
+ * Bittorrent Client using Qt and libtorrent.
+ * Copyright (C) 2026  qBittorrent Modern UI fork contributors
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ *
+ * In addition, as a special exception, the copyright holders give permission to
+ * link this program with the OpenSSL project's "OpenSSL" library (or with
+ * modified versions of it that use the same license as the "OpenSSL" library),
+ * and distribute the linked executables. You must obey the GNU General Public
+ * License in all respects for all of the code used other than "OpenSSL".  If you
+ * modify file(s), you may extend this exception to your version of the file(s),
+ * but you are not obligated to do so. If you do not wish to do so, delete this
+ * exception statement from your version.
+ */
+
 #include "alldownloadsmodel.h"
 
 #include "base/bittorrent/session.h"
 #include "base/bittorrent/torrent.h"
 #include "base/downloads/mediadownload.h"
 #include "base/downloads/mediadownloadmanager.h"
-#include "base/types.h"
-#include "base/utils/misc.h"
+#include "downloadtext.h"
 #include "downloadvisuals.h"
 
 using namespace Qt::Literals::StringLiterals;
-
-namespace
-{
-    QString torrentStatus(const BitTorrent::Torrent *t)
-    {
-        if (t->isErrored()) return QObject::tr("Errored");
-        if (t->isStopped()) return QObject::tr("Stopped");
-        if (t->isFinished()) return QObject::tr("Completed");
-        if (t->isDownloading()) return QObject::tr("Downloading");
-        return QObject::tr("Queued");
-    }
-
-    QString mediaStatus(const Download::MediaDownload *d)
-    {
-        switch (d->state())
-        {
-        case Download::DownloadState::Queued: return QObject::tr("Queued");
-        case Download::DownloadState::Downloading: return QObject::tr("Downloading");
-        case Download::DownloadState::Moving: return QObject::tr("Moving");
-        case Download::DownloadState::Completed: return QObject::tr("Completed");
-        case Download::DownloadState::Stopped: return QObject::tr("Stopped");
-        case Download::DownloadState::Errored: return QObject::tr("Errored");
-        }
-        return {};
-    }
-}
 
 AllDownloadsModel::AllDownloadsModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -60,7 +61,7 @@ AllDownloadsModel::AllDownloadsModel(QObject *parent)
 
 int AllDownloadsModel::rowCount(const QModelIndex &parent) const
 {
-    return parent.isValid() ? 0 : m_rows.size();
+    return parent.isValid() ? 0 : static_cast<int>(m_rows.size());
 }
 
 int AllDownloadsModel::columnCount(const QModelIndex &parent) const
@@ -72,51 +73,40 @@ QVariant AllDownloadsModel::data(const QModelIndex &index, const int role) const
 {
     if (!index.isValid() || (index.row() >= m_rows.size()))
         return {};
-    const Entry &entry = m_rows.at(index.row());
-    if ((role == Qt::UserRole) && (index.column() == TR_PROGRESS))
-    {
-        return (entry.kind == Kind::Torrent)
-                ? static_cast<int>(entry.torrent->progress() * 100)
-                : entry.media->progress();
-    }
-    if ((role == Qt::ForegroundRole) || ((role == Qt::DecorationRole) && (index.column() == TR_NAME)))
-    {
-        DownloadVisuals::State state = DownloadVisuals::State::Queued;
-        if (entry.kind == Kind::Media)
-        {
-            state = static_cast<DownloadVisuals::State>(entry.media->state());
-        }
-        else
-        {
-            const BitTorrent::Torrent *t = entry.torrent;
-            if (t->isErrored()) state = DownloadVisuals::State::Errored;
-            else if (t->isStopped()) state = DownloadVisuals::State::Stopped;
-            else if (t->isFinished()) state = DownloadVisuals::State::Completed;
-            else if (t->isDownloading()) state = DownloadVisuals::State::Downloading;
-        }
-        return (role == Qt::ForegroundRole) ? QVariant(DownloadVisuals::color(state))
-                                            : QVariant(DownloadVisuals::icon(state));
-    }
-    if ((role != Qt::DisplayRole) && (role != Qt::ToolTipRole))
-        return {};
 
-    return (entry.kind == Kind::Torrent)
-            ? torrentData(entry.torrent, index.column())
-            : mediaData(entry.media, index.column());
+    const Entry &entry = m_rows.at(index.row());
+    const Download::DownloadState state = (entry.kind == Kind::Torrent)
+        ? DownloadText::torrentState(entry.torrent) : entry.media->state();
+    switch (role)
+    {
+    case Qt::UserRole:
+        if (index.column() != ADL_PROGRESS)
+            return {};
+        return (entry.kind == Kind::Torrent) ? static_cast<int>(entry.torrent->progress() * 100) : entry.media->progress();
+    case Qt::ForegroundRole:
+        return DownloadVisuals::color(state);
+    case Qt::DecorationRole:
+        return (index.column() == ADL_NAME) ? QVariant(DownloadVisuals::icon(state)) : QVariant();
+    case Qt::DisplayRole:
+    case Qt::ToolTipRole:
+        return (entry.kind == Kind::Torrent) ? torrentData(entry.torrent, index.column()) : mediaData(entry.media, index.column());
+    default:
+        return {};
+    }
 }
 
 QVariant AllDownloadsModel::torrentData(const BitTorrent::Torrent *t, const int column) const
 {
     switch (column)
     {
-    case TR_NAME: return t->name();
-    case TR_TYPE: return tr("Torrent");
-    case TR_SIZE: return Utils::Misc::friendlyUnit(t->totalSize());
-    case TR_PROGRESS: return u"%1%"_s.arg(static_cast<int>(t->progress() * 100));
-    case TR_STATUS: return torrentStatus(t);
-    case TR_SPEED: return (t->downloadPayloadRate() > 0) ? Utils::Misc::friendlyUnit(t->downloadPayloadRate(), true) : u""_s;
-    case TR_ETA: return ((t->eta() > 0) && (t->eta() < MAX_ETA)) ? Utils::Misc::userFriendlyDuration(t->eta()) : u""_s;
-    case TR_SAVE_PATH: return t->savePath().toString();
+    case ADL_NAME: return t->name();
+    case ADL_TYPE: return tr("Torrent");
+    case ADL_SIZE: return DownloadText::size(t->totalSize());
+    case ADL_PROGRESS: return u"%1%"_s.arg(static_cast<int>(t->progress() * 100));
+    case ADL_STATUS: return DownloadText::state(DownloadText::torrentState(t));
+    case ADL_SPEED: return DownloadText::speed(t->downloadPayloadRate());
+    case ADL_ETA: return DownloadText::eta(t->eta());
+    case ADL_SAVE_PATH: return t->savePath().toString();
     default: return {};
     }
 }
@@ -125,14 +115,14 @@ QVariant AllDownloadsModel::mediaData(const Download::MediaDownload *d, const in
 {
     switch (column)
     {
-    case TR_NAME: return d->name();
-    case TR_TYPE: return u"yt-dlp"_s;
-    case TR_SIZE: return (d->totalSize() >= 0) ? Utils::Misc::friendlyUnit(d->totalSize()) : u"-"_s;
-    case TR_PROGRESS: return u"%1%"_s.arg(d->progress());
-    case TR_STATUS: return mediaStatus(d);
-    case TR_SPEED: return (d->downloadSpeed() > 0) ? Utils::Misc::friendlyUnit(d->downloadSpeed(), true) : u""_s;
-    case TR_ETA: return (d->eta() > 0) ? Utils::Misc::userFriendlyDuration(d->eta()) : u""_s;
-    case TR_SAVE_PATH: return d->savePath().toString();
+    case ADL_NAME: return d->name();
+    case ADL_TYPE: return d->engineName();
+    case ADL_SIZE: return DownloadText::size(d->totalSize());
+    case ADL_PROGRESS: return u"%1%"_s.arg(d->progress());
+    case ADL_STATUS: return DownloadText::state(d->state());
+    case ADL_SPEED: return DownloadText::speed(d->downloadSpeed());
+    case ADL_ETA: return DownloadText::eta(d->eta());
+    case ADL_SAVE_PATH: return d->savePath().toString();
     default: return {};
     }
 }
@@ -144,14 +134,14 @@ QVariant AllDownloadsModel::headerData(const int section, const Qt::Orientation 
 
     switch (section)
     {
-    case TR_NAME: return tr("Name");
-    case TR_TYPE: return tr("Type");
-    case TR_SIZE: return tr("Size");
-    case TR_PROGRESS: return tr("Progress");
-    case TR_STATUS: return tr("Status");
-    case TR_SPEED: return tr("Speed");
-    case TR_ETA: return tr("ETA");
-    case TR_SAVE_PATH: return tr("Save path");
+    case ADL_NAME: return tr("Name");
+    case ADL_TYPE: return tr("Type");
+    case ADL_SIZE: return tr("Size");
+    case ADL_PROGRESS: return tr("Progress");
+    case ADL_STATUS: return tr("Status");
+    case ADL_SPEED: return tr("Down Speed");
+    case ADL_ETA: return tr("ETA");
+    case ADL_SAVE_PATH: return tr("Save Path");
     default: return {};
     }
 }
