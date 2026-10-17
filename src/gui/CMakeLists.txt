@@ -287,6 +287,15 @@ if (SEARCH)
     )
 endif()
 
+if (MEDIADL)
+    target_sources(qbt_gui PRIVATE
+        downloads/mediadownloadsmodel.h
+        downloads/mediadownloadswidget.h
+        downloads/mediadownloadsmodel.cpp
+        downloads/mediadownloadswidget.cpp
+    )
+endif()
+
 if (DBUS)
     target_sources(qbt_gui PRIVATE
         notifications/dbusnotifier.h

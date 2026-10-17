@@ -118,6 +118,9 @@
 #include "torrentcreatordialog.h"
 #include "trackerlist/trackerlistwidget.h"
 #include "transferlistfilterswidget.h"
+#ifdef ENABLE_MEDIADL
+#include "downloads/mediadownloadswidget.h"
+#endif
 #include "transferlistmodel.h"
 #include "transferlistwidget.h"
 #include "ui_mainwindow.h"
@@ -397,6 +400,15 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
         UIThemeManager::instance()->getIcon(u"folder-remote"_s),
 #endif
         tr("Transfers"));
+
+#ifdef ENABLE_MEDIADL
+    m_mediaDownloadsWidget = new MediaDownloadsWidget(this);
+    m_tabs->addTab(m_mediaDownloadsWidget,
+#ifndef Q_OS_MACOS
+        UIThemeManager::instance()->getIcon(u"download"_s, u"downloads"_s),
+#endif
+        tr("yt-dlp"));
+#endif
     // Filter types
     const QList<TransferListModel::Column> filterTypes = {
         TransferListModel::Column::TR_NAME
