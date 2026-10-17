@@ -42,6 +42,7 @@ namespace Download
         Path savePath;        // final (completed) directory
         Path tempPath;        // intermediate (incomplete) directory; empty = same as savePath
         QString format;       // yt-dlp format selector; empty = engine default
+        Path contentPath;     // per-download folder holding the produced files (known once started)
 
         QJsonObject toJson() const;
         static MediaDownloadParams fromJson(const QJsonObject &obj);
@@ -68,6 +69,7 @@ namespace Download
         int eta() const;                 // seconds, -1 if unknown
         QString errorMessage() const;
         Path savePath() const;
+        Path contentPath() const;       // folder with this download's files, may be empty
         QDateTime addedTime() const;
         MediaDownloadParams params() const;
 

@@ -13,6 +13,7 @@ namespace
     // progress/name lines apart from everything else it prints.
     const QString PROGRESS_MARKER = u"QBTDL|"_s;
     const QString NAME_MARKER = u"QBTNAME|"_s;
+    const QString FILE_MARKER = u"QBTFILE|"_s;
 
     QString engineToString(const Download::EngineType engine)
     {
@@ -40,7 +41,8 @@ QJsonObject Download::MediaDownloadParams::toJson() const
         {u"name"_s, name},
         {u"savePath"_s, savePath.toString()},
         {u"tempPath"_s, tempPath.toString()},
-        {u"format"_s, format}
+        {u"format"_s, format},
+        {u"contentPath"_s, contentPath.toString()}
     };
 }
 
@@ -54,6 +56,7 @@ Download::MediaDownloadParams Download::MediaDownloadParams::fromJson(const QJso
     params.savePath = Path(obj.value(u"savePath"_s).toString());
     params.tempPath = Path(obj.value(u"tempPath"_s).toString());
     params.format = obj.value(u"format"_s).toString();
+    params.contentPath = Path(obj.value(u"contentPath"_s).toString());
     return params;
 }
 
@@ -88,6 +91,7 @@ qint64 Download::MediaDownload::downloadSpeed() const { return m_downloadSpeed; 
 int Download::MediaDownload::eta() const { return m_eta; }
 QString Download::MediaDownload::errorMessage() const { return m_errorMessage; }
 Path Download::MediaDownload::savePath() const { return m_params.savePath; }
+Path Download::MediaDownload::contentPath() const { return m_params.contentPath; }
 QDateTime Download::MediaDownload::addedTime() const { return m_addedTime; }
 Download::MediaDownloadParams Download::MediaDownload::params() const { return m_params; }
 
@@ -138,9 +142,12 @@ void Download::MediaDownload::buildProcess()
              + u"%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s"_s);
     // Print the resolved title once, before the download starts.
     args << u"--print"_s << (u"before_dl:"_s + NAME_MARKER + u"%(title)s"_s);
+    // ... and the resolved output file, from which the per-download folder is derived.
+    args << u"--print"_s << (u"before_dl:"_s + FILE_MARKER + u"%(filename)s"_s);
+    args << u"--write-thumbnail"_s;
     // Output template + paths. yt-dlp downloads into "temp" then moves to "home"
     // on completion, which maps directly onto the incomplete/completed folders.
-    args << u"-o"_s << u"%(title)s [%(id)s].%(ext)s"_s;
+    args << u"-o"_s << u"%(title)s [%(id)s]/%(title)s [%(id)s].%(ext)s"_s;
     args << u"-P"_s << (u"home:"_s + m_params.savePath.toString());
     if (!m_params.tempPath.isEmpty())
         args << u"-P"_s << (u"temp:"_s + m_params.tempPath.toString());
@@ -184,6 +191,17 @@ void Download::MediaDownload::parseLine(const QString &line)
         if (!title.isEmpty() && (title != u"NA"))
         {
             m_params.name = title;
+            emit updated(this);
+        }
+        return;
+    }
+
+    if (line.startsWith(FILE_MARKER))
+    {
+        const QString file = line.mid(FILE_MARKER.size()).trimmed();
+        if (!file.isEmpty() && (file != u"NA"))
+        {
+            m_params.contentPath = Path(file).parentPath();
             emit updated(this);
         }
         return;

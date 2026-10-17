@@ -1,10 +1,19 @@
 #include "downloaddetailspanel.h"
 
+#include <QDir>
+#include <QDirIterator>
+#include <QFileInfo>
+#include <QFileSystemModel>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QLabel>
+#include <QPixmap>
+#include <QPushButton>
 #include <QStackedLayout>
+#include <QTreeView>
+#include <QVBoxLayout>
 #include <QSplitter>
 #include <QTabWidget>
 #include <QToolButton>
@@ -15,6 +24,7 @@
 #include "base/utils/misc.h"
 #include "gui/collapsiblesplitter.h"
 #include "gui/uithememanager.h"
+#include "gui/utils.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -46,6 +56,7 @@ DownloadDetailsPanel::DownloadDetailsPanel(QWidget *parent)
     outer->setContentsMargins(0, 0, 0, 0);
 
     auto *tabs = new QTabWidget(this);
+    tabs->setTabPosition(QTabWidget::South);
     outer->addWidget(tabs);
 
     auto *page = new QWidget(tabs);
@@ -74,6 +85,65 @@ DownloadDetailsPanel::DownloadDetailsPanel(QWidget *parent)
 
     m_stack->addWidget(m_content);
     tabs->addTab(page, tr("General"));
+
+    // Files tab: the download's folder, like the torrent Content tab.
+    auto *filesPage = new QWidget(tabs);
+    m_filesStack = new QStackedLayout(filesPage);
+    m_filesModel = new QFileSystemModel(this);
+    m_filesView = new QTreeView(filesPage);
+    m_filesView->setModel(m_filesModel);
+    m_filesView->setFrameShape(QFrame::NoFrame);
+    m_filesView->setUniformRowHeights(true);
+    m_filesView->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_filesView->setColumnHidden(2, true);
+    m_filesView->setColumnHidden(3, true);
+    m_filesView->header()->resizeSection(0, 420);
+    auto *noFiles = new QLabel(tr("No files yet."), filesPage);
+    noFiles->setAlignment(Qt::AlignCenter);
+    noFiles->setEnabled(false);
+    m_filesStack->addWidget(m_filesView);
+    m_filesStack->addWidget(noFiles);
+    tabs->addTab(filesPage, tr("Files"));
+
+    connect(m_filesView, &QTreeView::doubleClicked, this, [this](const QModelIndex &index)
+    {
+        Utils::Gui::openPath(Path(m_filesModel->filePath(index)));
+    });
+    connect(m_filesView->selectionModel(), &QItemSelectionModel::currentChanged, this, [this](const QModelIndex &index)
+    {
+        const QFileInfo info(m_filesModel->filePath(index));
+        m_previewFile = info.isFile() ? info.absoluteFilePath() : QString();
+        updatePreview();
+    });
+
+    // Preview tab: thumbnail (or the file) with a shortcut to open it.
+    auto *previewPage = new QWidget(tabs);
+    auto *previewLayout = new QVBoxLayout(previewPage);
+    m_previewImage = new QLabel(previewPage);
+    m_previewImage->setAlignment(Qt::AlignCenter);
+    m_previewImage->setMinimumHeight(40);
+    m_previewImage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    m_previewInfo = new QLabel(previewPage);
+    m_previewInfo->setAlignment(Qt::AlignCenter);
+    m_previewInfo->setWordWrap(true);
+    auto *buttons = new QHBoxLayout;
+    buttons->addStretch();
+    m_openButton = new QPushButton(tr("Open"), previewPage);
+    m_openFolderButton = new QPushButton(tr("Open folder"), previewPage);
+    buttons->addWidget(m_openButton);
+    buttons->addWidget(m_openFolderButton);
+    buttons->addStretch();
+    previewLayout->addWidget(m_previewImage, 1);
+    previewLayout->addWidget(m_previewInfo);
+    previewLayout->addLayout(buttons);
+    tabs->addTab(previewPage, tr("Preview"));
+    connect(m_openButton, &QPushButton::clicked, this, [this] { openPreviewFile(); });
+    connect(m_openFolderButton, &QPushButton::clicked, this, [this]
+    {
+        if (!m_folder.isEmpty())
+            Utils::Gui::openPath(m_folder);
+    });
+
     clear();
 }
 
@@ -116,6 +186,81 @@ QSplitter *DownloadDetailsPanel::createSplitter(QWidget *view, DownloadDetailsPa
 void DownloadDetailsPanel::clear()
 {
     m_stack->setCurrentWidget(m_placeholder);
+    setContentFolder({});
+}
+
+namespace
+{
+    bool isImage(const QString &file)
+    {
+        static const QStringList suffixes {u"jpg"_s, u"jpeg"_s, u"png"_s, u"webp"_s, u"gif"_s, u"bmp"_s};
+        return suffixes.contains(QFileInfo(file).suffix().toLower());
+    }
+}
+
+void DownloadDetailsPanel::setContentFolder(const Path &folder)
+{
+    const bool changed = (folder != m_folder);
+    const bool exists = !folder.isEmpty() && QDir(folder.data()).exists();
+    if (changed)
+    {
+        m_folder = folder;
+        m_previewFile.clear();
+        if (exists)
+        {
+            m_filesModel->setRootPath(folder.data());
+            m_filesView->setRootIndex(m_filesModel->index(folder.data()));
+        }
+    }
+
+    m_filesStack->setCurrentIndex(exists ? 0 : 1);
+    if (changed || m_previewFile.isEmpty())
+        updatePreview();
+}
+
+void DownloadDetailsPanel::updatePreview()
+{
+    QString file = m_previewFile;
+    QString image;
+    if (!m_folder.isEmpty() && QDir(m_folder.data()).exists())
+    {
+        QString largest;
+        qint64 largestSize = -1;
+        QDirIterator it(m_folder.data(), QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext())
+        {
+            const QFileInfo info(it.next());
+            if (image.isEmpty() && isImage(info.filePath()))
+                image = info.filePath();
+            if (!isImage(info.filePath()) && (info.size() > largestSize))
+            {
+                largest = info.filePath();
+                largestSize = info.size();
+            }
+        }
+        if (file.isEmpty())
+            file = largest.isEmpty() ? image : largest;
+        if (isImage(file))
+            image = file;
+    }
+
+    m_previewFile = file;
+    QPixmap pixmap;
+    if (!image.isEmpty())
+        pixmap.load(image);
+    if (!pixmap.isNull())
+        m_previewImage->setPixmap(pixmap.scaled(m_previewImage->size().expandedTo({64, 64}), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    else
+        m_previewImage->clear();
+    m_previewInfo->setText(file.isEmpty() ? tr("Nothing to preview yet.") : QFileInfo(file).fileName());
+    m_openButton->setEnabled(!file.isEmpty());
+    m_openFolderButton->setEnabled(!m_folder.isEmpty());
+}
+
+void DownloadDetailsPanel::openPreviewFile() const
+{
+    if (!m_previewFile.isEmpty())
+        Utils::Gui::openPath(Path(m_previewFile));
 }
 
 void DownloadDetailsPanel::setFields(Section &section, const Fields &fields)
@@ -173,6 +318,7 @@ void DownloadDetailsPanel::showMedia(const Download::MediaDownload *d, const QSt
     if (!d->errorMessage().isEmpty())
         info.append({tr("Error"), d->errorMessage()});
     showFields(transfer, info);
+    setContentFolder(d->contentPath());
 }
 
 void DownloadDetailsPanel::showTorrent(const BitTorrent::Torrent *t, const QString &status)
@@ -192,4 +338,9 @@ void DownloadDetailsPanel::showTorrent(const BitTorrent::Torrent *t, const QStri
         {tr("Save path"), t->savePath().toString()}
     };
     showFields(transfer, info);
+
+    Path folder = t->contentPath();
+    if (!folder.isEmpty() && QFileInfo(folder.data()).isFile())
+        folder = folder.parentPath();
+    setContentFolder(folder);
 }

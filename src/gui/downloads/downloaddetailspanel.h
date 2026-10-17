@@ -5,11 +5,16 @@
 #include <QStringList>
 #include <QWidget>
 
+#include "base/path.h"
+
+class QFileSystemModel;
 class QGridLayout;
 class QGroupBox;
 class QLabel;
+class QPushButton;
 class QSplitter;
 class QStackedLayout;
+class QTreeView;
 
 namespace BitTorrent
 {
@@ -22,7 +27,7 @@ namespace Download
 }
 
 // Bottom "details" card shown under the download tables, styled like the
-// torrent properties panel.
+// torrent properties panel (General / Files / Preview tabs).
 class DownloadDetailsPanel final : public QWidget
 {
     Q_OBJECT
@@ -52,10 +57,24 @@ private:
 
     void setFields(Section &section, const Fields &fields);
     void showFields(const Fields &transfer, const Fields &info);
+    void setContentFolder(const Path &folder);
+    void updatePreview();
+    void openPreviewFile() const;
 
     QStackedLayout *m_stack = nullptr;
     QLabel *m_placeholder = nullptr;
     QWidget *m_content = nullptr;
     Section m_transfer;
     Section m_info;
+
+    // Files + preview tabs
+    Path m_folder;
+    QString m_previewFile;
+    QStackedLayout *m_filesStack = nullptr;
+    QTreeView *m_filesView = nullptr;
+    QFileSystemModel *m_filesModel = nullptr;
+    QLabel *m_previewImage = nullptr;
+    QLabel *m_previewInfo = nullptr;
+    QPushButton *m_openButton = nullptr;
+    QPushButton *m_openFolderButton = nullptr;
 };

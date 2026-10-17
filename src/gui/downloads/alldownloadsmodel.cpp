@@ -5,6 +5,7 @@
 #include "base/downloads/mediadownload.h"
 #include "base/downloads/mediadownloadmanager.h"
 #include "base/utils/misc.h"
+#include "downloadvisuals.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -76,6 +77,24 @@ QVariant AllDownloadsModel::data(const QModelIndex &index, const int role) const
         return (entry.kind == Kind::Torrent)
                 ? static_cast<int>(entry.torrent->progress() * 100)
                 : entry.media->progress();
+    }
+    if ((role == Qt::ForegroundRole) || ((role == Qt::DecorationRole) && (index.column() == TR_NAME)))
+    {
+        DownloadVisuals::State state = DownloadVisuals::State::Queued;
+        if (entry.kind == Kind::Media)
+        {
+            state = static_cast<DownloadVisuals::State>(entry.media->state());
+        }
+        else
+        {
+            const BitTorrent::Torrent *t = entry.torrent;
+            if (t->isErrored()) state = DownloadVisuals::State::Errored;
+            else if (t->isStopped()) state = DownloadVisuals::State::Stopped;
+            else if (t->isFinished()) state = DownloadVisuals::State::Completed;
+            else if (t->isDownloading()) state = DownloadVisuals::State::Downloading;
+        }
+        return (role == Qt::ForegroundRole) ? QVariant(DownloadVisuals::color(state))
+                                            : QVariant(DownloadVisuals::icon(state));
     }
     if ((role != Qt::DisplayRole) && (role != Qt::ToolTipRole))
         return {};

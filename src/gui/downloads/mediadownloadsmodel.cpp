@@ -3,6 +3,7 @@
 #include "base/downloads/mediadownload.h"
 #include "base/downloads/mediadownloadmanager.h"
 #include "base/utils/misc.h"
+#include "downloadvisuals.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -63,6 +64,10 @@ QVariant MediaDownloadsModel::data(const QModelIndex &index, const int role) con
     const Download::MediaDownload *d = m_rows.at(index.row());
     if ((role == Qt::UserRole) && (index.column() == TR_PROGRESS))
         return d->progress();
+    if (role == Qt::ForegroundRole)
+        return DownloadVisuals::color(static_cast<DownloadVisuals::State>(d->state()));
+    if ((role == Qt::DecorationRole) && (index.column() == TR_NAME))
+        return DownloadVisuals::icon(static_cast<DownloadVisuals::State>(d->state()));
     if ((role != Qt::DisplayRole) && (role != Qt::ToolTipRole))
         return {};
 

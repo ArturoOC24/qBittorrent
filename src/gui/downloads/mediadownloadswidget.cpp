@@ -144,7 +144,7 @@ void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
             , this, [download]
         {
             if (!download->savePath().isEmpty())
-                Utils::Gui::openPath(download->savePath());
+                Utils::Gui::openPath(download->contentPath().isEmpty() ? download->savePath() : download->contentPath());
         });
 
         menu->addSeparator();
