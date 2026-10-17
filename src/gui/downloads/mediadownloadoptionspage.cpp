@@ -14,6 +14,7 @@
 
 #include "base/downloads/mediadownloadmanager.h"
 #include "base/path.h"
+#include "cookiecapturedialog.h"
 #include "mediaformatpresets.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -144,8 +145,35 @@ MediaDownloadOptionsPage::MediaDownloadOptionsPage(QWidget *parent)
     m_cookiesCombo->addItem(tr("None"), QString());
     for (const QString &browser : {u"chrome"_s, u"edge"_s, u"firefox"_s, u"brave"_s, u"opera"_s, u"vivaldi"_s, u"chromium"_s, u"whale"_s})
         m_cookiesCombo->addItem(browser, browser);
-    m_cookiesCombo->setToolTip(tr("Use the browser's cookies, e.g. for age-restricted or members-only videos."));
-    network->addRow(tr("Cookies from browser:"), m_cookiesCombo);
+    m_cookiesCombo->setToolTip(tr("Read the browser's cookies on every download (used when no saved cookies are in use)."));
+
+    // --- Cookies
+    QFormLayout *cookies = addGroup(tr("Cookies"));
+    m_useCookiesFile = new QCheckBox(tr("Use saved cookies"), this);
+    m_useCookiesFile->setToolTip(tr("Needed for age-restricted, members-only or private videos."));
+    cookies->addRow(m_useCookiesFile);
+    m_cookiesStatus = new QLabel(this);
+    m_cookiesStatus->setWordWrap(true);
+    auto *cookiesButton = new QPushButton(tr("Capture or import..."), this);
+    auto *cookiesRow = new QWidget(this);
+    auto *cookiesRowLayout = new QHBoxLayout(cookiesRow);
+    cookiesRowLayout->setContentsMargins(0, 0, 0, 0);
+    cookiesRowLayout->addWidget(m_cookiesStatus, 1);
+    cookiesRowLayout->addWidget(cookiesButton);
+    cookies->addRow(tr("Saved cookies:"), cookiesRow);
+    cookies->addRow(tr("Or read live from:"), m_cookiesCombo);
+    connect(cookiesButton, &QPushButton::clicked, this, [this]
+    {
+        auto *dialog = new CookieCaptureDialog(this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(dialog, &QDialog::finished, this, [this]
+        {
+            m_cookiesStatus->setText(CookieCaptureDialog::savedCookiesSummary());
+            if (const auto *manager = Download::MediaDownloadManager::instance())
+                m_useCookiesFile->setChecked(manager->options().useCookiesFile);
+        });
+        dialog->open();
+    });
 
     // --- Advanced
     QFormLayout *advanced = addGroup(tr("Advanced"));
@@ -168,7 +196,7 @@ MediaDownloadOptionsPage::MediaDownloadOptionsPage(QWidget *parent)
             , static_cast<QWidget *>(m_embedThumbnail), static_cast<QWidget *>(m_embedMetadata)
             , static_cast<QWidget *>(m_embedChapters), static_cast<QWidget *>(m_sponsorBlock)
             , static_cast<QWidget *>(m_maxActiveSpin), static_cast<QWidget *>(m_rateLimitSpin)
-            , static_cast<QWidget *>(m_fragmentsSpin), static_cast<QWidget *>(m_cookiesCombo)
+            , static_cast<QWidget *>(m_fragmentsSpin), static_cast<QWidget *>(m_cookiesCombo), static_cast<QWidget *>(m_useCookiesFile)
             , static_cast<QWidget *>(m_extraArgsEdit)})
     {
         watch(w);
@@ -254,6 +282,8 @@ void MediaDownloadOptionsPage::load()
     m_cookiesCombo->setCurrentIndex(std::max(0, m_cookiesCombo->findData(o.cookiesFromBrowser)));
     m_extraArgsEdit->setText(o.extraArguments);
     m_showAddDialog->setChecked(o.showAddDialog);
+    m_useCookiesFile->setChecked(o.useCookiesFile);
+    m_cookiesStatus->setText(CookieCaptureDialog::savedCookiesSummary());
 
     updateEnabledState();
 }
@@ -302,5 +332,6 @@ void MediaDownloadOptionsPage::save() const
     o.cookiesFromBrowser = m_cookiesCombo->currentData().toString();
     o.extraArguments = m_extraArgsEdit->text().trimmed();
     o.showAddDialog = m_showAddDialog->isChecked();
+    o.useCookiesFile = m_useCookiesFile->isChecked();
     manager->setOptions(o);
 }

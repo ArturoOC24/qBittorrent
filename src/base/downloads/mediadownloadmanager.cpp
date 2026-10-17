@@ -307,6 +307,7 @@ void Download::MediaDownloadManager::loadOptions()
     m_options.ffmpegPath = s->loadValue(optionKey(u"FfmpegPath"_s), d.ffmpegPath);
     m_options.extraArguments = s->loadValue(optionKey(u"ExtraArguments"_s), d.extraArguments);
     m_options.showAddDialog = s->loadValue(optionKey(u"ShowAddDialog"_s), d.showAddDialog);
+    m_options.useCookiesFile = s->loadValue(optionKey(u"UseCookiesFile"_s), d.useCookiesFile);
 }
 
 void Download::MediaDownloadManager::saveOptions() const
@@ -332,6 +333,7 @@ void Download::MediaDownloadManager::saveOptions() const
     s->storeValue(optionKey(u"FfmpegPath"_s), m_options.ffmpegPath);
     s->storeValue(optionKey(u"ExtraArguments"_s), m_options.extraArguments);
     s->storeValue(optionKey(u"ShowAddDialog"_s), m_options.showAddDialog);
+    s->storeValue(optionKey(u"UseCookiesFile"_s), m_options.useCookiesFile);
 }
 
 Download::MediaDownloadOptions Download::MediaDownloadManager::options() const
@@ -389,8 +391,7 @@ QStringList Download::MediaDownloadManager::engineArguments() const
         args << u"-r"_s << (QString::number(o.rateLimitKiB) + u'K');
     if (o.concurrentFragments > 1)
         args << u"-N"_s << QString::number(o.concurrentFragments);
-    if (!o.cookiesFromBrowser.isEmpty())
-        args << u"--cookies-from-browser"_s << o.cookiesFromBrowser;
+    args << probeArguments();
     if (!o.ffmpegPath.isEmpty())
         args << u"--ffmpeg-location"_s << o.ffmpegPath.toString();
 
@@ -400,10 +401,19 @@ QStringList Download::MediaDownloadManager::engineArguments() const
     return args;
 }
 
+Path Download::MediaDownloadManager::cookiesFile() const
+{
+    return specialFolderLocation(SpecialFolder::Data) / Path(u"yt-dlp-cookies.txt"_s);
+}
+
 QStringList Download::MediaDownloadManager::probeArguments() const
 {
+    // Saved cookies (captured or imported) take precedence over reading a
+    // browser on every run.
     QStringList args;
-    if (!m_options.cookiesFromBrowser.isEmpty())
+    if (const Path cookies = cookiesFile(); m_options.useCookiesFile && cookies.exists())
+        args << u"--cookies"_s << cookies.toString();
+    else if (!m_options.cookiesFromBrowser.isEmpty())
         args << u"--cookies-from-browser"_s << m_options.cookiesFromBrowser;
     return args;
 }

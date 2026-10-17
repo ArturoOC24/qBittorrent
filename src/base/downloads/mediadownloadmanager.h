@@ -39,6 +39,7 @@ namespace Download
         int rateLimitKiB = 0;          // 0 = unlimited
         int concurrentFragments = 1;
         QString cookiesFromBrowser;    // empty = none
+        bool useCookiesFile = true;    // use the captured/imported cookies.txt when present
         Path ffmpegPath;               // empty = PATH
         QString extraArguments;
         bool showAddDialog = true;     // pick formats before downloading
@@ -91,6 +92,8 @@ namespace Download
         // from the options and the output template.
         Path resolvedEnginePath() const;
         QStringList engineArguments() const;
+        // Where captured/imported cookies are kept (Netscape cookies.txt).
+        Path cookiesFile() const;
         // Arguments needed just to query a link (cookies...).
         QStringList probeArguments() const;
         QString outputTemplate() const;

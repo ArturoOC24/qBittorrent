@@ -128,6 +128,7 @@
 #include "downloads/mediadownloadswidget.h"
 #ifdef ENABLE_MEDIADL
 #include "base/downloads/mediadownloadmanager.h"
+#include "downloads/cookiecapturedialog.h"
 #include "downloads/mediaadddialog.h"
 #endif
 #endif
@@ -467,6 +468,22 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     m_ui->centralWidgetLayout->addWidget(m_detailsSplitter);
 
     m_queueSeparator = m_ui->toolBar->insertSeparator(m_ui->actionTopQueuePos);
+
+#ifdef ENABLE_MEDIADL
+    // yt-dlp cookies: a toolbar button that only appears on the media tabs.
+    // No object name, so it stays out of the toolbar customization menu.
+    m_captureCookiesAction = new QAction(UIThemeManager::instance()->getIcon(u"browser-cookies"_s)
+        , tr("Capture yt-dlp Cookies..."), this);
+    m_captureCookiesAction->setToolTip(tr("Capture or import browser cookies for yt-dlp"));
+    connect(m_captureCookiesAction, &QAction::triggered, this, [this]
+    {
+        auto *dialog = new CookieCaptureDialog(this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->open();
+    });
+    m_ui->toolBar->insertAction(m_ui->actionDelete, m_captureCookiesAction);
+    m_captureCookiesAction->setVisible(false);
+#endif
     m_queueSeparatorMenu = m_ui->menuEdit->insertSeparator(m_ui->actionTopQueuePos);
 
 #ifdef Q_OS_MACOS
@@ -1541,6 +1558,11 @@ void MainWindow::updateDetailsPanel()
 #ifdef ENABLE_MEDIADL
     else if ((current == m_mediaDownloadsWidget) || (current == m_allDownloadsWidget))
         page = m_downloadDetails;
+#endif
+
+#ifdef ENABLE_MEDIADL
+    if (m_captureCookiesAction)
+        m_captureCookiesAction->setVisible((current == m_mediaDownloadsWidget) || (current == m_allDownloadsWidget));
 #endif
 
     m_detailsStack->setVisible(page != nullptr);

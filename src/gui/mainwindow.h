@@ -288,6 +288,7 @@ private:
     MediaDownloadsWidget *m_mediaDownloadsWidget = nullptr;
     AllDownloadsWidget *m_allDownloadsWidget = nullptr;
     DownloadDetailsPanel *m_downloadDetails = nullptr;
+    QAction *m_captureCookiesAction = nullptr;
 #endif
     bool m_displaySpeedInTitle = false;
     bool m_forceExit = false;

@@ -4,6 +4,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QLabel;
 class QLineEdit;
 class QSpinBox;
 
@@ -57,6 +58,8 @@ private:
     QSpinBox *m_rateLimitSpin = nullptr;
     QSpinBox *m_fragmentsSpin = nullptr;
     QComboBox *m_cookiesCombo = nullptr;
+    QCheckBox *m_useCookiesFile = nullptr;
+    QLabel *m_cookiesStatus = nullptr;
     // Advanced
     QLineEdit *m_extraArgsEdit = nullptr;
 };
