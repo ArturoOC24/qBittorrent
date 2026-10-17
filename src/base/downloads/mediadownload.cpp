@@ -197,6 +197,8 @@ void Download::MediaDownload::buildProcess()
         args << u"--no-continue"_s << u"--force-overwrites"_s;
     m_fresh = false;
     args << u"--encoding"_s << u"utf-8"_s << u"--no-colors"_s << u"--newline"_s << u"--no-playlist"_s;
+    // --print makes yt-dlp quiet, which would hide progress; force it back on.
+    args << u"--progress"_s;
     // Machine-readable progress on every update.
     args << u"--progress-template"_s
          << (u"download:"_s + PROGRESS_MARKER
