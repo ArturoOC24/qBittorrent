@@ -70,10 +70,16 @@ QVariant AllDownloadsModel::data(const QModelIndex &index, const int role) const
 {
     if (!index.isValid() || (index.row() >= m_rows.size()))
         return {};
+    const Entry &entry = m_rows.at(index.row());
+    if ((role == Qt::UserRole) && (index.column() == TR_PROGRESS))
+    {
+        return (entry.kind == Kind::Torrent)
+                ? static_cast<int>(entry.torrent->progress() * 100)
+                : entry.media->progress();
+    }
     if ((role != Qt::DisplayRole) && (role != Qt::ToolTipRole))
         return {};
 
-    const Entry &entry = m_rows.at(index.row());
     return (entry.kind == Kind::Torrent)
             ? torrentData(entry.torrent, index.column())
             : mediaData(entry.media, index.column());
@@ -128,6 +134,16 @@ QVariant AllDownloadsModel::headerData(const int section, const Qt::Orientation 
     case TR_SAVE_PATH: return tr("Save path");
     default: return {};
     }
+}
+
+BitTorrent::Torrent *AllDownloadsModel::torrentForRow(const int row) const
+{
+    return ((row >= 0) && (row < m_rows.size())) ? m_rows.at(row).torrent : nullptr;
+}
+
+Download::MediaDownload *AllDownloadsModel::mediaForRow(const int row) const
+{
+    return ((row >= 0) && (row < m_rows.size())) ? m_rows.at(row).media : nullptr;
 }
 
 int AllDownloadsModel::rowOfTorrent(const BitTorrent::Torrent *torrent) const

@@ -2,11 +2,12 @@
 
 #include <QWidget>
 
-class QTreeView;
 class AllDownloadsModel;
+class DownloadDetailsPanel;
+class DownloadsView;
 
 // The "All Downloads" tab: a unified, read-only overview of torrents and media
-// (yt-dlp) downloads together.
+// (yt-dlp) downloads together, with a details panel for the selected one.
 class AllDownloadsWidget final : public QWidget
 {
     Q_OBJECT
@@ -16,6 +17,9 @@ public:
     explicit AllDownloadsWidget(QWidget *parent = nullptr);
 
 private:
-    QTreeView *m_view = nullptr;
+    void refreshDetails();
+
+    DownloadsView *m_view = nullptr;
+    DownloadDetailsPanel *m_details = nullptr;
     AllDownloadsModel *m_model = nullptr;
 };

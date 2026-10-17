@@ -6,12 +6,15 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QTreeView>
+#include <QSplitter>
 #include <QVBoxLayout>
 
 #include "base/downloads/mediadownload.h"
 #include "base/downloads/mediadownloadmanager.h"
 #include "base/utils/fs.h"
+#include "downloaddetailspanel.h"
+#include "downloadprogressdelegate.h"
+#include "downloadsview.h"
 #include "gui/uithememanager.h"
 #include "gui/utils.h"
 #include "mediadownloadoptionsdialog.h"
@@ -47,23 +50,36 @@ MediaDownloadsWidget::MediaDownloadsWidget(QWidget *parent)
 
     layout->addWidget(topBar);
 
-    m_view = new QTreeView(this);
-    m_view->setRootIsDecorated(false);
-    m_view->setAlternatingRowColors(true);
-    m_view->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_view->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    m_view->setUniformRowHeights(true);
+    m_view = new DownloadsView(this);
     m_view->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_view->setSortingEnabled(false);
 
     m_model = new MediaDownloadsModel(this);
     m_view->setModel(m_model);
-    m_view->header()->setStretchLastSection(false);
+    m_view->setItemDelegate(new DownloadProgressDelegate(MediaDownloadsModel::TR_PROGRESS, m_view));
     m_view->header()->resizeSection(MediaDownloadsModel::TR_NAME, 360);
     m_view->header()->setSectionResizeMode(MediaDownloadsModel::TR_NAME, QHeaderView::Interactive);
 
     connect(m_view, &QWidget::customContextMenuRequested, this, &MediaDownloadsWidget::showContextMenu);
-    layout->addWidget(m_view);
+
+    m_details = new DownloadDetailsPanel(this);
+    layout->addWidget(DownloadDetailsPanel::createSplitter(m_view, m_details, this), 1);
+
+    connect(m_view->selectionModel(), &QItemSelectionModel::currentRowChanged, this, &MediaDownloadsWidget::refreshDetails);
+    connect(m_model, &QAbstractItemModel::dataChanged, this, &MediaDownloadsWidget::refreshDetails);
+    connect(m_model, &QAbstractItemModel::rowsRemoved, this, &MediaDownloadsWidget::refreshDetails);
+}
+
+void MediaDownloadsWidget::refreshDetails()
+{
+    const QModelIndex current = m_view->currentIndex();
+    Download::MediaDownload *download = current.isValid() ? m_model->downloadForRow(current.row()) : nullptr;
+    if (!download)
+    {
+        m_details->clear();
+        return;
+    }
+    const QString status = m_model->index(current.row(), MediaDownloadsModel::TR_STATUS).data().toString();
+    m_details->showMedia(download, status);
 }
 
 void MediaDownloadsWidget::promptAddDownload()

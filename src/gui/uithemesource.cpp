@@ -199,10 +199,10 @@ QByteArray DefaultThemeSource::readStyleSheet()
 
         // Transfer list: taller 'card-like' rows with a subtle divider and an
         // accent left edge on the selected row.
-        "TransferListWidget::item { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }"
+        "TransferListWidget::item, DownloadsView::item { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }"
         "TransferListWidget[compact=\"true\"]::item { padding: 2px 0; border-bottom: none; }"
-        "TransferListWidget::item:hover:!selected { background: rgba(255,255,255,0.05); }"
-        "TransferListWidget::item:selected { background: rgba(47,129,247,0.22); }"
+        "TransferListWidget::item:hover:!selected, DownloadsView::item:hover:!selected { background: rgba(255,255,255,0.05); }"
+        "TransferListWidget::item:selected, DownloadsView::item:selected { background: rgba(47,129,247,0.22); }"
         "QTreeView::branch:has-siblings:!adjoins-item { border-image: none; }"
         "QTreeView::branch:has-siblings:adjoins-item  { border-image: none; }"
         "QTreeView::branch:!has-children:!has-siblings:adjoins-item { border-image: none; }"

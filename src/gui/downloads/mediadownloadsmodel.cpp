@@ -60,10 +60,12 @@ QVariant MediaDownloadsModel::data(const QModelIndex &index, const int role) con
 {
     if (!index.isValid() || (index.row() >= m_rows.size()))
         return {};
+    const Download::MediaDownload *d = m_rows.at(index.row());
+    if ((role == Qt::UserRole) && (index.column() == TR_PROGRESS))
+        return d->progress();
     if ((role != Qt::DisplayRole) && (role != Qt::ToolTipRole))
         return {};
 
-    const Download::MediaDownload *d = m_rows.at(index.row());
     switch (index.column())
     {
     case TR_NAME:

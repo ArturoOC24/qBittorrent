@@ -42,6 +42,9 @@ public:
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
 
+    BitTorrent::Torrent *torrentForRow(int row) const;
+    Download::MediaDownload *mediaForRow(int row) const;
+
 private:
     enum class Kind { Torrent, Media };
     struct Entry

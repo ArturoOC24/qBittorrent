@@ -2,7 +2,8 @@
 
 #include <QWidget>
 
-class QTreeView;
+class DownloadDetailsPanel;
+class DownloadsView;
 class MediaDownloadsModel;
 
 namespace Download
@@ -26,6 +27,9 @@ private:
     void showContextMenu(const QPoint &pos);
     Download::MediaDownload *selectedDownload() const;
 
-    QTreeView *m_view = nullptr;
+    void refreshDetails();
+
+    DownloadsView *m_view = nullptr;
+    DownloadDetailsPanel *m_details = nullptr;
     MediaDownloadsModel *m_model = nullptr;
 };
