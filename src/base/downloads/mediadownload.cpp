@@ -8,6 +8,7 @@
 #include <QProcessEnvironment>
 
 #include "base/global.h"
+#include "mediadownloadmanager.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -126,6 +127,7 @@ void Download::MediaDownload::start()
     m_streamIndex = 0;
     m_doneBytes = 0;
     m_currentFile.clear();
+    m_stderrBuffer.clear();
     buildProcess();
     m_errorMessage.clear();
     setState(DownloadState::Downloading);
@@ -203,6 +205,13 @@ void Download::MediaDownload::restoreState(const DownloadState state, const int 
     }
 }
 
+void Download::MediaDownload::enqueue()
+{
+    if (m_process && (m_process->state() != QProcess::NotRunning))
+        return;
+    setState(DownloadState::Queued);
+}
+
 void Download::MediaDownload::stop()
 {
     if (m_process && (m_process->state() != QProcess::NotRunning))
@@ -214,6 +223,10 @@ void Download::MediaDownload::buildProcess()
 {
     delete m_process;
     m_process = new QProcess(this);
+    const auto *manager = MediaDownloadManager::instance();
+    // Pick up engine path changes made in the options since this was created.
+    if (manager)
+        m_enginePath = manager->resolvedEnginePath();
     m_process->setProgram(m_enginePath.toString());
 
     // Make yt-dlp print UTF-8 so titles with non-ASCII characters survive the pipe.
@@ -241,10 +254,11 @@ void Download::MediaDownload::buildProcess()
     // Size of every stream (video + audio are fetched separately), as JSON lists.
     args << u"--print"_s << (u"before_dl:"_s + STREAMS_MARKER
         + u"%(requested_formats.:.filesize)j|%(requested_formats.:.filesize_approx)j|%(filesize,filesize_approx)s"_s);
-    args << u"--write-thumbnail"_s;
+    if (manager)
+        args << manager->engineArguments();
     // Output template + paths. yt-dlp downloads into "temp" then moves to "home"
     // on completion, which maps directly onto the incomplete/completed folders.
-    args << u"-o"_s << u"%(title)s [%(id)s]/%(title)s [%(id)s].%(ext)s"_s;
+    args << u"-o"_s << (manager ? manager->outputTemplate() : u"%(title)s [%(id)s]/%(title)s [%(id)s].%(ext)s"_s);
     args << u"-P"_s << (u"home:"_s + m_params.savePath.toString());
     if (!m_params.tempPath.isEmpty())
         args << u"-P"_s << (u"temp:"_s + m_params.tempPath.toString());
@@ -255,6 +269,7 @@ void Download::MediaDownload::buildProcess()
     m_process->setArguments(args);
 
     connect(m_process, &QProcess::readyReadStandardOutput, this, &MediaDownload::onReadyReadStandardOutput);
+    connect(m_process, &QProcess::readyReadStandardError, this, &MediaDownload::onReadyReadStandardError);
     connect(m_process, &QProcess::finished, this, [this](const int exitCode) { onProcessFinished(exitCode); });
     connect(m_process, &QProcess::errorOccurred, this, [this](const QProcess::ProcessError error)
     {
@@ -265,6 +280,21 @@ void Download::MediaDownload::buildProcess()
             emit finished(this);
         }
     });
+}
+
+// yt-dlp reports failures as "ERROR: ..." on stderr; keep the last one so the
+// user sees the real reason instead of just an exit code.
+void Download::MediaDownload::onReadyReadStandardError()
+{
+    m_stderrBuffer += m_process->readAllStandardError();
+    int newlinePos = 0;
+    while ((newlinePos = m_stderrBuffer.indexOf('\n')) >= 0)
+    {
+        const QString line = QString::fromUtf8(m_stderrBuffer.left(newlinePos)).trimmed();
+        m_stderrBuffer.remove(0, newlinePos + 1);
+        if (line.startsWith(u"ERROR:"))
+            m_errorMessage = line.mid(6).trimmed();
+    }
 }
 
 void Download::MediaDownload::onReadyReadStandardOutput()

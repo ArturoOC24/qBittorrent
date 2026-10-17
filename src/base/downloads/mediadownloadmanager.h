@@ -15,6 +15,34 @@
 
 namespace Download
 {
+    // User options for the yt-dlp engine (Options dialog, "yt-dlp" page).
+    struct MediaDownloadOptions
+    {
+        // Saving
+        QString filenameTemplate;      // yt-dlp template without extension; empty = default
+        // Quality / post-processing
+        QString mergeFormat;           // mp4, mkv, webm... empty = yt-dlp default
+        bool extractAudio = false;
+        QString audioFormat = QStringLiteral("mp3");
+        // Subtitles, metadata
+        bool writeSubs = false;
+        bool writeAutoSubs = false;
+        QString subLangs = QStringLiteral("en.*,es.*");
+        bool embedSubs = false;
+        bool embedThumbnail = false;
+        bool embedMetadata = true;
+        bool embedChapters = true;
+        bool writeThumbnail = true;
+        bool sponsorBlock = false;
+        // Network / queue
+        int maxActiveDownloads = 3;    // 0 = unlimited
+        int rateLimitKiB = 0;          // 0 = unlimited
+        int concurrentFragments = 1;
+        QString cookiesFromBrowser;    // empty = none
+        Path ffmpegPath;               // empty = PATH
+        QString extraArguments;
+    };
+
     class MediaDownloadManager final : public QObject
     {
         Q_OBJECT
@@ -51,6 +79,15 @@ namespace Download
         QString defaultFormat() const;
         void setDefaultFormat(const QString &format);
 
+        MediaDownloadOptions options() const;
+        void setOptions(const MediaDownloadOptions &options);
+
+        // Engine settings shared by every download: executable, arguments built
+        // from the options and the output template.
+        Path resolvedEnginePath() const;
+        QStringList engineArguments() const;
+        QString outputTemplate() const;
+
     signals:
         void downloadAdded(MediaDownload *download);
         void downloadAboutToBeRemoved(MediaDownload *download);
@@ -60,8 +97,12 @@ namespace Download
         MediaDownloadManager();
         ~MediaDownloadManager() override;
 
-        Path resolvedEnginePath() const;
         void load();
+        void loadOptions();
+        void saveOptions() const;
+        int activeCount() const;
+        void startNextQueued();
+        void watch(MediaDownload *download);
         void store() const;
 
         static MediaDownloadManager *m_instance;
@@ -72,5 +113,6 @@ namespace Download
         SettingValue<Path> m_downloadFolderOverride;
         SettingValue<Path> m_tempFolderOverride;
         SettingValue<QString> m_defaultFormat;
+        MediaDownloadOptions m_options;
     };
 }

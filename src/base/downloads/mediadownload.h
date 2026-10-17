@@ -82,6 +82,7 @@ namespace Download
         void start();     // starts or resumes (yt-dlp continues partial files)
         void restart();   // discards partial/previous files and downloads again
         void stop();
+        void enqueue();   // waits for a free slot (simultaneous downloads limit)
 
         // Applies persisted state to a freshly created object (see MediaDownloadManager::load).
         void restoreState(DownloadState state, int progress, qint64 totalSize, const QString &errorMessage);
@@ -94,6 +95,7 @@ namespace Download
         void setState(DownloadState state);
         void buildProcess();
         void onReadyReadStandardOutput();
+        void onReadyReadStandardError();
         void onProcessFinished(int exitCode);
         void parseLine(const QString &line);
 
@@ -101,6 +103,7 @@ namespace Download
         Path m_enginePath;
         QProcess *m_process = nullptr;
         QByteArray m_stdoutBuffer;
+        QByteArray m_stderrBuffer;
 
         bool m_fresh = false;
 

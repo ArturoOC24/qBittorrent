@@ -425,7 +425,7 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     m_mediaDownloadsWidget->setDetailsPanel(m_downloadDetails);
     m_tabs->addTab(m_mediaDownloadsWidget,
 #ifndef Q_OS_MACOS
-        UIThemeManager::instance()->getIcon(u"download"_s, u"downloads"_s),
+        UIThemeManager::instance()->getIcon(u"media-download"_s, u"download"_s),
 #endif
         tr("yt-dlp"));
 

@@ -39,6 +39,7 @@
 class QListWidgetItem;
 
 class AdvancedSettings;
+class MediaDownloadOptionsPage;
 
 // actions on double-click on torrents
 enum DoubleClickAction
@@ -209,6 +210,7 @@ private:
     QPushButton *m_applyButton = nullptr;
 
     AdvancedSettings *m_advancedSettings = nullptr;
+    MediaDownloadOptionsPage *m_mediaPage = nullptr;
 
     bool m_refreshingIpFilter = false;
 

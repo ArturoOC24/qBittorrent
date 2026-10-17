@@ -21,8 +21,6 @@ class MediaDownloadsWidget final : public QWidget
 public:
     explicit MediaDownloadsWidget(QWidget *parent = nullptr);
 
-    void promptAddDownload();
-
     // Toolbar / keyboard actions on the current selection.
     void removeSelected(bool deleteFiles);
     void startSelected();

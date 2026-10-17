@@ -42,6 +42,7 @@
 #include <QEvent>
 #include <QFileDialog>
 #include <QMessageBox>
+#include <QScrollArea>
 #include <QStyleFactory>
 #include <QSystemTrayIcon>
 
@@ -81,6 +82,10 @@
 #include "rss/automatedrssdownloader.h"
 #endif
 #include "ui_optionsdialog.h"
+
+#ifdef ENABLE_MEDIADL
+#include "downloads/mediadownloadoptionspage.h"
+#endif
 #include "uithemedialog.h"
 #include "uithememanager.h"
 #include "utils.h"
@@ -222,6 +227,23 @@ OptionsDialog::OptionsDialog(IGUIApplication *app, QWidget *parent)
     m_advancedSettings = new AdvancedSettings(app, m_ui->tabAdvancedPage);
     m_ui->advPageLayout->addWidget(m_advancedSettings);
     connect(m_advancedSettings, &AdvancedSettings::settingsChanged, this, &ThisType::enableApplyButton);
+
+#ifdef ENABLE_MEDIADL
+    // yt-dlp page, placed just before "Advanced".
+    {
+        m_mediaPage = new MediaDownloadOptionsPage;
+        auto *scroll = new QScrollArea(m_ui->tabOption);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidget(m_mediaPage);
+        const int index = m_ui->tabOption->indexOf(m_ui->tabAdvancedPage);
+        m_ui->tabOption->insertWidget(index, scroll);
+        auto *item = new QListWidgetItem(UIThemeManager::instance()->getIcon(u"media-download"_s, u"download"_s), tr("yt-dlp"));
+        item->setSizeHint(m_ui->tabSelection->item(TAB_UI)->sizeHint());
+        m_ui->tabSelection->insertItem(index, item);
+        connect(m_mediaPage, &MediaDownloadOptionsPage::settingsChanged, this, &ThisType::enableApplyButton);
+    }
+#endif
 
     // setup apply button
     m_applyButton->setEnabled(false);
@@ -1708,6 +1730,10 @@ void OptionsDialog::saveOptions() const
     saveWebUITabOptions();
 #endif
     m_advancedSettings->saveAdvancedSettings();
+#ifdef ENABLE_MEDIADL
+    if (m_mediaPage)
+        m_mediaPage->save();
+#endif
 
     // Assume that user changed multiple settings
     // so it's best to save immediately
@@ -2266,7 +2292,7 @@ void OptionsDialog::showConnectionTab()
 
 void OptionsDialog::showSpeedWidgetSetting()
 {
-    m_ui->tabSelection->setCurrentRow(TAB_ADVANCED);
+    m_ui->tabSelection->setCurrentRow(m_ui->tabOption->indexOf(m_ui->tabAdvancedPage));
     m_advancedSettings->showSpeedWidgetSetting();
 }
 

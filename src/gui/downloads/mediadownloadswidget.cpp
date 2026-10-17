@@ -29,7 +29,6 @@
 #include "downloadsview.h"
 #include "gui/uithememanager.h"
 #include "gui/utils.h"
-#include "mediadownloadoptionsdialog.h"
 #include "mediadownloadsmodel.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -40,27 +39,6 @@ MediaDownloadsWidget::MediaDownloadsWidget(QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-
-    auto *topBar = new QWidget(this);
-    auto *topBarLayout = new QHBoxLayout(topBar);
-    topBarLayout->setContentsMargins(6, 4, 6, 4);
-    auto *addButton = new QPushButton(tr("Add link..."), topBar);
-    addButton->setIcon(UIThemeManager::instance()->getIcon(u"list-add"_s));
-    connect(addButton, &QPushButton::clicked, this, &MediaDownloadsWidget::promptAddDownload);
-    topBarLayout->addWidget(addButton);
-    topBarLayout->addStretch();
-
-    auto *settingsButton = new QPushButton(tr("Options..."), topBar);
-    settingsButton->setIcon(UIThemeManager::instance()->getIcon(u"configure"_s));
-    connect(settingsButton, &QPushButton::clicked, this, [this]
-    {
-        auto *dialog = new MediaDownloadOptionsDialog(this);
-        dialog->setAttribute(Qt::WA_DeleteOnClose);
-        dialog->open();
-    });
-    topBarLayout->addWidget(settingsButton);
-
-    layout->addWidget(topBar);
 
     m_view = new DownloadsView(this);
     m_view->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -113,28 +91,6 @@ void MediaDownloadsWidget::refreshDetails()
     }
     const QString status = m_model->index(current.row(), MediaDownloadsModel::TR_STATUS).data().toString();
     m_details->showMedia(download, status);
-}
-
-void MediaDownloadsWidget::promptAddDownload()
-{
-    auto *manager = Download::MediaDownloadManager::instance();
-    if (!manager)
-        return;
-
-    if (!manager->isEngineAvailable())
-    {
-        QMessageBox::warning(this, tr("yt-dlp not found")
-            , tr("The yt-dlp executable could not be found. Install it and make sure it is on your PATH, "
-                 "or set its location in Options."));
-        return;
-    }
-
-    bool ok = false;
-    const QString url = QInputDialog::getText(this, tr("Add media download")
-        , tr("Paste a link (video page, playlist item, direct media URL):")
-        , QLineEdit::Normal, {}, &ok).trimmed();
-    if (ok && !url.isEmpty())
-        manager->addDownload(url);
 }
 
 Download::MediaDownload *MediaDownloadsWidget::selectedDownload() const
@@ -215,11 +171,12 @@ void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
             selected.append(d);
     }
 
+    if (selected.isEmpty())
+        return;
+
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     auto *theme = UIThemeManager::instance();
-
-    menu->addAction(theme->getIcon(u"list-add"_s), tr("Add &link..."), this, &MediaDownloadsWidget::promptAddDownload);
 
     if (!selected.isEmpty())
     {
@@ -229,12 +186,11 @@ void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
         {
             anyActive = anyActive || !d->isFinished();
             anyResumable = anyResumable || (d->state() == Download::DownloadState::Stopped)
-                    || (d->state() == Download::DownloadState::Errored);
+                    || (d->state() == Download::DownloadState::Errored) || (d->state() == Download::DownloadState::Queued);
         }
         const bool single = (selected.size() == 1);
         Download::MediaDownload *first = selected.first();
 
-        menu->addSeparator();
         if (anyResumable)
             menu->addAction(theme->getIcon(u"torrent-start"_s, u"media-playback-start"_s), tr("&Start"), this, &MediaDownloadsWidget::startSelected);
         if (anyActive)
@@ -313,7 +269,8 @@ void MediaDownloadsWidget::startSelected()
     {
         if (Download::MediaDownload *d = m_model->downloadForRow(idx.row()))
         {
-            if ((d->state() == Download::DownloadState::Stopped) || (d->state() == Download::DownloadState::Errored))
+            if ((d->state() == Download::DownloadState::Stopped) || (d->state() == Download::DownloadState::Errored)
+                    || (d->state() == Download::DownloadState::Queued))
                 d->start();
         }
     }

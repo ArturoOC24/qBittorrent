@@ -295,14 +295,14 @@ if (MEDIADL)
         downloads/downloadprogressdelegate.h
         downloads/downloadsview.h
         downloads/alldownloadswidget.h
-        downloads/mediadownloadoptionsdialog.h
+        downloads/mediadownloadoptionspage.h
         downloads/mediadownloadsmodel.h
         downloads/mediadownloadswidget.h
         downloads/alldownloadsmodel.cpp
         downloads/downloaddetailspanel.cpp
         downloads/downloadprogressdelegate.cpp
         downloads/alldownloadswidget.cpp
-        downloads/mediadownloadoptionsdialog.cpp
+        downloads/mediadownloadoptionspage.cpp
         downloads/mediadownloadsmodel.cpp
         downloads/mediadownloadswidget.cpp
     )

@@ -131,7 +131,8 @@ void AllDownloadsWidget::startSelected()
             t->start();
         else if (Download::MediaDownload *d = m_model->mediaForRow(idx.row()))
         {
-            if (d->state() == Download::DownloadState::Stopped || d->state() == Download::DownloadState::Errored)
+            if ((d->state() == Download::DownloadState::Stopped) || (d->state() == Download::DownloadState::Errored)
+                    || (d->state() == Download::DownloadState::Queued))
                 d->start();
         }
     }
