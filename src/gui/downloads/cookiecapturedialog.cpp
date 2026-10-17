@@ -146,6 +146,23 @@ namespace
 #endif
     }
 
+    // Starts a detached program that does not inherit qBittorrent's handles.
+    // Otherwise a relaunched browser keeps qBittorrent's listening sockets
+    // open, and the next qBittorrent cannot bind its port.
+    void startIsolated(const QString &program, const QStringList &arguments)
+    {
+        QProcess process;
+        process.setProgram(program);
+        process.setArguments(arguments);
+#ifdef Q_OS_WIN
+        process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args)
+        {
+            args->inheritHandles = false;
+        });
+#endif
+        process.startDetached();
+    }
+
     void enableCookiesFile(const bool enable)
     {
         auto *manager = Download::MediaDownloadManager::instance();
@@ -313,9 +330,9 @@ void CookieCaptureDialog::closeBrowserThenCapture(const QString &exeName)
     // Chromium browsers save the session on a normal close and reopen it with
     // --restore-last-session.
     if (exeName.compare(u"firefox.exe"_s, Qt::CaseInsensitive) == 0)
-        QProcess::startDetached(u"taskkill"_s, {u"/F"_s, u"/IM"_s, exeName, u"/T"_s});
+        startIsolated(u"taskkill"_s, {u"/F"_s, u"/IM"_s, exeName, u"/T"_s});
     else
-        QProcess::startDetached(u"taskkill"_s, {u"/IM"_s, exeName, u"/T"_s});
+        startIsolated(u"taskkill"_s, {u"/IM"_s, exeName, u"/T"_s});
 
     auto *timer = new QTimer(this);
     timer->setInterval(500);
@@ -325,7 +342,7 @@ void CookieCaptureDialog::closeBrowserThenCapture(const QString &exeName)
         *elapsed += timer->interval();
         const bool running = !runningProcessPath(exeName).isEmpty();
         if (running && (*elapsed == 6000))
-            QProcess::startDetached(u"taskkill"_s, {u"/F"_s, u"/IM"_s, exeName, u"/T"_s});
+            startIsolated(u"taskkill"_s, {u"/F"_s, u"/IM"_s, exeName, u"/T"_s});
         if (running && (*elapsed < 10000))
             return;
 
@@ -347,7 +364,7 @@ void CookieCaptureDialog::relaunchBrowser()
 {
     if (m_relaunchPath.isEmpty())
         return;
-    QProcess::startDetached(m_relaunchPath, m_relaunchArgs);
+    startIsolated(m_relaunchPath, m_relaunchArgs);
     m_relaunchPath.clear();
     m_relaunchArgs.clear();
 }
