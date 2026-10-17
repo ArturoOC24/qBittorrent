@@ -14,6 +14,7 @@
 #include "base/utils/fs.h"
 #include "gui/uithememanager.h"
 #include "gui/utils.h"
+#include "mediadownloadoptionsdialog.h"
 #include "mediadownloadsmodel.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -33,6 +34,17 @@ MediaDownloadsWidget::MediaDownloadsWidget(QWidget *parent)
     connect(addButton, &QPushButton::clicked, this, &MediaDownloadsWidget::promptAddDownload);
     topBarLayout->addWidget(addButton);
     topBarLayout->addStretch();
+
+    auto *settingsButton = new QPushButton(tr("Options..."), topBar);
+    settingsButton->setIcon(UIThemeManager::instance()->getIcon(u"configure"_s));
+    connect(settingsButton, &QPushButton::clicked, this, [this]
+    {
+        auto *dialog = new MediaDownloadOptionsDialog(this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->open();
+    });
+    topBarLayout->addWidget(settingsButton);
+
     layout->addWidget(topBar);
 
     m_view = new QTreeView(this);
