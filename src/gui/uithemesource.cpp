@@ -210,6 +210,8 @@ QByteArray DefaultThemeSource::readStyleSheet()
         "QTreeView::branch:has-siblings:adjoins-item  { border-image: none; }"
         "QTreeView::branch:!has-children:!has-siblings:adjoins-item { border-image: none; }"
 
+        // Fill the header area past the last column so the header reads as one bar.
+        "QHeaderView { background: #1A2030; border: none; }"
         "QHeaderView::section { border: none; border-right: 1px solid rgba(255,255,255,0.06);"
         "  border-bottom: 1px solid rgba(255,255,255,0.08); padding: 4px 6px; background: #1A2030; }"
         "QHeaderView::section:last { border-right: none; }"
