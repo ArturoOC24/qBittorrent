@@ -13,7 +13,9 @@ class QGroupBox;
 class QLabel;
 class QPushButton;
 class QStackedLayout;
+class QJsonArray;
 class QTreeView;
+class QTreeWidget;
 
 namespace BitTorrent
 {
@@ -51,7 +53,8 @@ private:
     };
 
     void setFields(Section &section, const Fields &fields);
-    void showFields(const Fields &transfer, const Fields &info);
+    void showFields(const Fields &transfer, const Fields &info, const Fields &format = {});
+    void setFormats(const QJsonArray &available, const QJsonArray &requested);
     void setContentFolder(const Path &folder);
     void updatePreview();
     void openPreviewFile() const;
@@ -61,6 +64,10 @@ private:
     QWidget *m_content = nullptr;
     Section m_transfer;
     Section m_info;
+    Section m_format;
+    QTreeWidget *m_formatsTree = nullptr;
+    QLabel *m_noFormats = nullptr;
+    QStackedLayout *m_formatsStack = nullptr;
 
     // Files + preview tabs
     Path m_folder;

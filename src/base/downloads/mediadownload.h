@@ -7,6 +7,7 @@
 
 #include <QtContainerFwd>
 #include <QDateTime>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
@@ -43,6 +44,12 @@ namespace Download
         Path tempPath;        // intermediate (incomplete) directory; empty = same as savePath
         QString format;       // yt-dlp format selector; empty = engine default
         Path contentPath;     // per-download folder holding the produced files (known once started)
+        Path finalFile;       // the file yt-dlp produced, once done
+        // What yt-dlp reported about the media: metadata and the chosen format
+        // (info), the formats actually downloaded and every format offered.
+        QJsonObject info;
+        QJsonArray requestedFormats;
+        QJsonArray availableFormats;
 
         QJsonObject toJson() const;
         static MediaDownloadParams fromJson(const QJsonObject &obj);
@@ -70,6 +77,10 @@ namespace Download
         QString errorMessage() const;
         Path savePath() const;
         Path contentPath() const;       // folder with this download's files, may be empty
+        Path finalFile() const;
+        QJsonObject info() const;
+        QJsonArray requestedFormats() const;
+        QJsonArray availableFormats() const;
         QDateTime addedTime() const;
         MediaDownloadParams params() const;
 

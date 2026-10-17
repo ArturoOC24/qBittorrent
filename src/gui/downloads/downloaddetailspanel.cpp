@@ -4,7 +4,12 @@
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QFileSystemModel>
+#include <QDate>
 #include <QGridLayout>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QLocale>
+#include <QTreeWidget>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -83,10 +88,27 @@ DownloadDetailsPanel::DownloadDetailsPanel(QWidget *parent)
         columns->addWidget(section.box, 1);
     };
     makeSection(m_transfer, tr("Transfer"));
+    makeSection(m_format, tr("Format"));
     makeSection(m_info, tr("Information"));
 
     m_stack->addWidget(m_content);
     tabs->addTab(page, tr("General"));
+
+    // Formats tab: every format the site offers; the downloaded ones are marked.
+    auto *formatsPage = new QWidget(tabs);
+    m_formatsStack = new QStackedLayout(formatsPage);
+    m_formatsTree = new QTreeWidget(formatsPage);
+    m_formatsTree->setRootIsDecorated(false);
+    m_formatsTree->setUniformRowHeights(true);
+    m_formatsTree->setFrameShape(QFrame::NoFrame);
+    m_formatsTree->setHeaderLabels({tr("ID"), tr("Container"), tr("Resolution"), tr("FPS"), tr("Video codec")
+        , tr("Audio codec"), tr("Bitrate"), tr("Size"), tr("Dynamic range"), tr("Protocol"), tr("Note")});
+    m_noFormats = new QLabel(tr("Format information appears once the download starts."), formatsPage);
+    m_noFormats->setAlignment(Qt::AlignCenter);
+    m_noFormats->setEnabled(false);
+    m_formatsStack->addWidget(m_formatsTree);
+    m_formatsStack->addWidget(m_noFormats);
+    tabs->addTab(formatsPage, tr("Formats"));
 
     // Files tab: the download's folder, like the torrent Content tab.
     auto *filesPage = new QWidget(tabs);
@@ -152,6 +174,7 @@ DownloadDetailsPanel::DownloadDetailsPanel(QWidget *parent)
 void DownloadDetailsPanel::clear()
 {
     m_stack->setCurrentWidget(m_placeholder);
+    setFormats({}, {});
     setContentFolder({});
 }
 
@@ -258,15 +281,46 @@ void DownloadDetailsPanel::setFields(Section &section, const Fields &fields)
         section.values.at(i)->setText(fields.at(i).second);
 }
 
-void DownloadDetailsPanel::showFields(const Fields &transfer, const Fields &info)
+void DownloadDetailsPanel::showFields(const Fields &transfer, const Fields &info, const Fields &format)
 {
     setFields(m_transfer, transfer);
     setFields(m_info, info);
+    setFields(m_format, format);
+    m_format.box->setVisible(!format.isEmpty());
     m_stack->setCurrentWidget(m_content);
+}
+
+namespace
+{
+    QString codecText(const QString &codec)
+    {
+        return (codec.isEmpty() || (codec == u"none")) ? QString() : codec;
+    }
+
+    QString bitrateText(const double kbps)
+    {
+        return (kbps > 0) ? QObject::tr("%1 kbit/s").arg(QString::number(kbps, 'f', 0)) : QString();
+    }
+
+    // yt-dlp sizes: exact when known, otherwise the approximation.
+    qint64 formatSize(const QJsonObject &format)
+    {
+        const double exact = format.value(u"filesize"_s).toDouble(-1);
+        return static_cast<qint64>((exact > 0) ? exact : format.value(u"filesize_approx"_s).toDouble(-1));
+    }
+
+    void appendIfSet(DownloadDetailsPanel::Fields &fields, const QString &label, const QString &value)
+    {
+        if (!value.isEmpty() && (value != u"NA"))
+            fields.append({label, value});
+    }
 }
 
 void DownloadDetailsPanel::showMedia(const Download::MediaDownload *d, const QString &status)
 {
+    const QJsonObject info = d->info();
+    const QLocale locale;
+
     const Fields transfer {
         {tr("Status"), status},
         {tr("Progress"), u"%1%"_s.arg(d->progress())},
@@ -275,16 +329,101 @@ void DownloadDetailsPanel::showMedia(const Download::MediaDownload *d, const QSt
         {tr("Speed"), speedText(d->downloadSpeed())},
         {tr("ETA"), etaText(d->eta())}
     };
-    Fields info {
+
+    // What was (or is being) downloaded.
+    Fields format;
+    appendIfSet(format, tr("Format"), info.value(u"format"_s).toString());
+    appendIfSet(format, tr("Container"), info.value(u"ext"_s).toString());
+    appendIfSet(format, tr("Resolution"), info.value(u"resolution"_s).toString());
+    if (const double fps = info.value(u"fps"_s).toDouble(); fps > 0)
+        appendIfSet(format, tr("Frame rate"), tr("%1 fps").arg(QString::number(fps, 'g', 4)));
+    appendIfSet(format, tr("Video codec"), codecText(info.value(u"vcodec"_s).toString()));
+    appendIfSet(format, tr("Audio codec"), codecText(info.value(u"acodec"_s).toString()));
+    appendIfSet(format, tr("Bitrate"), bitrateText(info.value(u"tbr"_s).toDouble()));
+    if (const double asr = info.value(u"asr"_s).toDouble(); asr > 0)
+    {
+        QString audio = tr("%1 Hz").arg(QString::number(asr, 'f', 0));
+        if (const int channels = info.value(u"audio_channels"_s).toInt(); channels > 0)
+            audio += u", "_s + tr("%n channel(s)", nullptr, channels);
+        appendIfSet(format, tr("Audio"), audio);
+    }
+    appendIfSet(format, tr("Dynamic range"), info.value(u"dynamic_range"_s).toString());
+
+    Fields details {
         {tr("Name"), d->name()},
-        {tr("Type"), u"yt-dlp"_s},
-        {tr("Link"), d->url()},
-        {tr("Save path"), d->savePath().toString()}
+        {tr("Site"), info.value(u"extractor_key"_s).toString(u"yt-dlp"_s)}
     };
+    QString uploader = info.value(u"uploader"_s).toString();
+    if (uploader.isEmpty())
+        uploader = info.value(u"channel"_s).toString();
+    appendIfSet(details, tr("Uploader"), uploader);
+    if (const QDate date = QDate::fromString(info.value(u"upload_date"_s).toString(), u"yyyyMMdd"_s); date.isValid())
+        appendIfSet(details, tr("Upload date"), locale.toString(date, QLocale::ShortFormat));
+    if (const qint64 duration = info.value(u"duration"_s).toVariant().toLongLong(); duration > 0)
+        appendIfSet(details, tr("Duration"), Utils::Misc::userFriendlyDuration(duration));
+    if (const qint64 views = info.value(u"view_count"_s).toVariant().toLongLong(); views > 0)
+        appendIfSet(details, tr("Views"), locale.toString(views));
+    if (const qint64 likes = info.value(u"like_count"_s).toVariant().toLongLong(); likes > 0)
+        appendIfSet(details, tr("Likes"), locale.toString(likes));
+    details.append({tr("Link"), d->url()});
+    details.append({tr("Save path"), d->savePath().toString()});
+    appendIfSet(details, tr("File"), d->finalFile().toString());
     if (!d->errorMessage().isEmpty())
-        info.append({tr("Error"), d->errorMessage()});
-    showFields(transfer, info);
+        details.append({tr("Error"), d->errorMessage()});
+
+    showFields(transfer, details, format);
+    setFormats(d->availableFormats(), d->requestedFormats());
     setContentFolder(d->contentPath());
+}
+
+void DownloadDetailsPanel::setFormats(const QJsonArray &available, const QJsonArray &requested)
+{
+    QStringList requestedIds;
+    for (const QJsonValue &value : requested)
+        requestedIds.append(value.toObject().value(u"format_id"_s).toString());
+
+    // Rebuild only when the list changed (the panel refreshes on every progress tick).
+    QStringList key;
+    for (const QJsonValue &value : available)
+        key.append(value.toObject().value(u"format_id"_s).toString());
+    key.append(u"|"_s + requestedIds.join(u','));
+    if (m_formatsTree->property("formatsKey").toStringList() == key)
+        return;
+    m_formatsTree->setProperty("formatsKey", key);
+
+    m_formatsTree->clear();
+    // Best formats last in yt-dlp's list: show them first.
+    for (qsizetype i = available.size() - 1; i >= 0; --i)
+    {
+        const QJsonObject f = available.at(i).toObject();
+        const QString id = f.value(u"format_id"_s).toString();
+        const double fps = f.value(u"fps"_s).toDouble();
+        const qint64 size = formatSize(f);
+        auto *item = new QTreeWidgetItem(m_formatsTree, {
+            id,
+            f.value(u"ext"_s).toString(),
+            f.value(u"resolution"_s).toString(),
+            (fps > 0) ? QString::number(fps, 'g', 4) : QString(),
+            codecText(f.value(u"vcodec"_s).toString()),
+            codecText(f.value(u"acodec"_s).toString()),
+            bitrateText(f.value(u"tbr"_s).toDouble()),
+            (size > 0) ? Utils::Misc::friendlyUnit(size) : QString(),
+            f.value(u"dynamic_range"_s).toString(),
+            f.value(u"protocol"_s).toString(),
+            f.value(u"format_note"_s).toString()});
+        if (requestedIds.contains(id))
+        {
+            QFont font = item->font(0);
+            font.setBold(true);
+            for (int col = 0; col < m_formatsTree->columnCount(); ++col)
+                item->setFont(col, font);
+            item->setIcon(0, UIThemeManager::instance()->getIcon(u"checked-completed"_s, u"completed"_s));
+            item->setToolTip(0, tr("Downloaded format"));
+        }
+    }
+    for (int col = 0; col < m_formatsTree->columnCount(); ++col)
+        m_formatsTree->resizeColumnToContents(col);
+    m_formatsStack->setCurrentIndex(available.isEmpty() ? 1 : 0);
 }
 
 void DownloadDetailsPanel::showTorrent(const BitTorrent::Torrent *t, const QString &status)
@@ -304,6 +443,8 @@ void DownloadDetailsPanel::showTorrent(const BitTorrent::Torrent *t, const QStri
         {tr("Save path"), t->savePath().toString()}
     };
     showFields(transfer, info);
+
+    setFormats({}, {});
 
     Path folder = t->contentPath();
     if (!folder.isEmpty() && QFileInfo(folder.data()).isFile())

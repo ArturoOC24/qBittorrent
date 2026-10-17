@@ -20,6 +20,17 @@ namespace
     const QString NAME_MARKER = u"QBTNAME|"_s;
     const QString FILE_MARKER = u"QBTFILE|"_s;
     const QString STREAMS_MARKER = u"QBTSTREAMS|"_s;
+    const QString INFO_MARKER = u"QBTINFO|"_s;
+    const QString FORMATS_MARKER = u"QBTFMTS|"_s;
+    const QString ALL_FORMATS_MARKER = u"QBTALL|"_s;
+    const QString DONE_MARKER = u"QBTDONE|"_s;
+
+    // Fields kept from yt-dlp's info dict and from each format entry.
+    const QString INFO_FIELDS = u"title,uploader,channel,upload_date,duration,view_count,like_count,extractor_key,"
+        "webpage_url,format,format_id,format_note,resolution,width,height,fps,vcodec,acodec,ext,dynamic_range,"
+        "tbr,vbr,abr,asr,audio_channels"_s;
+    const QString FORMAT_FIELDS = u"format_id,format_note,ext,vcodec,acodec,resolution,fps,tbr,filesize,filesize_approx,"
+        "dynamic_range,protocol"_s;
 
     QString engineToString(const Download::EngineType engine)
     {
@@ -48,7 +59,11 @@ QJsonObject Download::MediaDownloadParams::toJson() const
         {u"savePath"_s, savePath.toString()},
         {u"tempPath"_s, tempPath.toString()},
         {u"format"_s, format},
-        {u"contentPath"_s, contentPath.toString()}
+        {u"contentPath"_s, contentPath.toString()},
+        {u"finalFile"_s, finalFile.toString()},
+        {u"info"_s, info},
+        {u"requestedFormats"_s, requestedFormats},
+        {u"availableFormats"_s, availableFormats}
     };
 }
 
@@ -63,6 +78,10 @@ Download::MediaDownloadParams Download::MediaDownloadParams::fromJson(const QJso
     params.tempPath = Path(obj.value(u"tempPath"_s).toString());
     params.format = obj.value(u"format"_s).toString();
     params.contentPath = Path(obj.value(u"contentPath"_s).toString());
+    params.finalFile = Path(obj.value(u"finalFile"_s).toString());
+    params.info = obj.value(u"info"_s).toObject();
+    params.requestedFormats = obj.value(u"requestedFormats"_s).toArray();
+    params.availableFormats = obj.value(u"availableFormats"_s).toArray();
     return params;
 }
 
@@ -98,6 +117,10 @@ int Download::MediaDownload::eta() const { return m_eta; }
 QString Download::MediaDownload::errorMessage() const { return m_errorMessage; }
 Path Download::MediaDownload::savePath() const { return m_params.savePath; }
 Path Download::MediaDownload::contentPath() const { return m_params.contentPath; }
+Path Download::MediaDownload::finalFile() const { return m_params.finalFile; }
+QJsonObject Download::MediaDownload::info() const { return m_params.info; }
+QJsonArray Download::MediaDownload::requestedFormats() const { return m_params.requestedFormats; }
+QJsonArray Download::MediaDownload::availableFormats() const { return m_params.availableFormats; }
 QDateTime Download::MediaDownload::addedTime() const { return m_addedTime; }
 Download::MediaDownloadParams Download::MediaDownload::params() const { return m_params; }
 
@@ -249,6 +272,11 @@ void Download::MediaDownload::buildProcess()
              + u"%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.filename)s"_s);
     // Print the resolved title once, before the download starts.
     args << u"--print"_s << (u"before_dl:"_s + NAME_MARKER + u"%(title)s"_s);
+    // Metadata, chosen formats and every offered format (JSON), plus the final file.
+    args << u"--print"_s << (u"before_dl:"_s + INFO_MARKER + u"%(.{"_s + INFO_FIELDS + u"})j"_s);
+    args << u"--print"_s << (u"before_dl:"_s + FORMATS_MARKER + u"%(requested_formats.:.{"_s + FORMAT_FIELDS + u"})j"_s);
+    args << u"--print"_s << (u"before_dl:"_s + ALL_FORMATS_MARKER + u"%(formats.:.{"_s + FORMAT_FIELDS + u"})j"_s);
+    args << u"--print"_s << (u"after_move:"_s + DONE_MARKER + u"%(filepath)s"_s);
     // ... and the resolved output file, from which the per-download folder is derived.
     args << u"--print"_s << (u"before_dl:"_s + FILE_MARKER + u"%(filename)s"_s);
     // Size of every stream (video + audio are fetched separately), as JSON lists.
@@ -318,6 +346,59 @@ void Download::MediaDownload::parseLine(const QString &line)
         if (!title.isEmpty() && (title != u"NA"))
         {
             m_params.name = title;
+            emit updated(this);
+        }
+        return;
+    }
+
+    if (line.startsWith(INFO_MARKER))
+    {
+        const QJsonObject obj = QJsonDocument::fromJson(line.mid(INFO_MARKER.size()).toUtf8()).object();
+        if (!obj.isEmpty())
+        {
+            m_params.info = obj;
+            emit updated(this);
+        }
+        return;
+    }
+
+    if (line.startsWith(FORMATS_MARKER) || line.startsWith(ALL_FORMATS_MARKER))
+    {
+        const bool requested = line.startsWith(FORMATS_MARKER);
+        const QString json = line.mid(requested ? FORMATS_MARKER.size() : ALL_FORMATS_MARKER.size());
+        const QJsonArray array = QJsonDocument::fromJson(json.toUtf8()).array();
+        if (requested)
+        {
+            // A single combined format has no "requested_formats": describe it from the info.
+            if (array.isEmpty() && !m_params.info.isEmpty())
+            {
+                QJsonObject single;
+                for (const QString &key : FORMAT_FIELDS.split(u','))
+                {
+                    if (m_params.info.contains(key))
+                        single.insert(key, m_params.info.value(key));
+                }
+                m_params.requestedFormats = QJsonArray {single};
+            }
+            else
+            {
+                m_params.requestedFormats = array;
+            }
+        }
+        else
+        {
+            m_params.availableFormats = array;
+        }
+        emit updated(this);
+        return;
+    }
+
+    if (line.startsWith(DONE_MARKER))
+    {
+        const QString file = line.mid(DONE_MARKER.size()).trimmed();
+        if (!file.isEmpty() && (file != u"NA"))
+        {
+            m_params.finalFile = Path(file);
             emit updated(this);
         }
         return;
