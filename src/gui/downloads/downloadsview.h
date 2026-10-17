@@ -22,4 +22,14 @@ public:
         setFrameShape(QFrame::NoFrame);
         header()->setStretchLastSection(false);
     }
+
+protected:
+    void showEvent(QShowEvent *event) override
+    {
+        QTreeView::showEvent(event);
+        // With uniform row heights the row height is cached on the first layout,
+        // which for a tab created hidden happens before the theme's item padding
+        // is applied; lay out again once visible so rows match the transfer list.
+        doItemsLayout();
+    }
 };
