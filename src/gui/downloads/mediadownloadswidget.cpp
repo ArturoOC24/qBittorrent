@@ -1,8 +1,17 @@
 #include "mediadownloadswidget.h"
 
+#include <functional>
+
+#include <QClipboard>
+#include <QDir>
+#include <QDirIterator>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPointer>
@@ -156,50 +165,134 @@ void MediaDownloadsWidget::removeSelected(const bool deleteFiles)
     });
 }
 
+namespace
+{
+    // The most relevant playable/openable file of a download (largest non-image).
+    QString mainFileOf(const Download::MediaDownload *download)
+    {
+        const Path folder = download->contentPath();
+        if (folder.isEmpty() || !QDir(folder.data()).exists())
+            return {};
+
+        static const QStringList images {u"jpg"_s, u"jpeg"_s, u"png"_s, u"webp"_s, u"gif"_s, u"bmp"_s};
+        QString best;
+        qint64 bestSize = -1;
+        QDirIterator it(folder.data(), QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext())
+        {
+            const QFileInfo info(it.next());
+            if (images.contains(info.suffix().toLower()))
+                continue;
+            if (info.size() > bestSize)
+            {
+                best = info.filePath();
+                bestSize = info.size();
+            }
+        }
+        return best;
+    }
+}
+
 void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
 {
     auto *manager = Download::MediaDownloadManager::instance();
     if (!manager)
         return;
 
+    QList<Download::MediaDownload *> selected;
+    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
+    {
+        if (Download::MediaDownload *d = m_model->downloadForRow(idx.row()))
+            selected.append(d);
+    }
+
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
+    auto *theme = UIThemeManager::instance();
 
-    menu->addAction(UIThemeManager::instance()->getIcon(u"list-add"_s), tr("Add link...")
-        , this, &MediaDownloadsWidget::promptAddDownload);
+    menu->addAction(theme->getIcon(u"list-add"_s), tr("Add &link..."), this, &MediaDownloadsWidget::promptAddDownload);
 
-    Download::MediaDownload *download = selectedDownload();
-    if (download)
+    if (!selected.isEmpty())
     {
+        bool anyActive = false;
+        bool anyResumable = false;
+        for (const Download::MediaDownload *d : std::as_const(selected))
+        {
+            anyActive = anyActive || !d->isFinished();
+            anyResumable = anyResumable || (d->state() == Download::DownloadState::Stopped)
+                    || (d->state() == Download::DownloadState::Errored);
+        }
+        const bool single = (selected.size() == 1);
+        Download::MediaDownload *first = selected.first();
+
         menu->addSeparator();
-
-        const bool active = !download->isFinished();
-        const bool resumable = (download->state() == Download::DownloadState::Stopped)
-                || (download->state() == Download::DownloadState::Errored);
-
-        if (active)
+        if (anyResumable)
+            menu->addAction(theme->getIcon(u"torrent-start"_s, u"media-playback-start"_s), tr("&Start"), this, &MediaDownloadsWidget::startSelected);
+        if (anyActive)
+            menu->addAction(theme->getIcon(u"torrent-stop"_s, u"media-playback-pause"_s), tr("Sto&p"), this, &MediaDownloadsWidget::stopSelected);
+        menu->addAction(theme->getIcon(u"force-recheck"_s, u"view-refresh"_s), tr("Re&start download"), this, [selected]
         {
-            menu->addAction(UIThemeManager::instance()->getIcon(u"torrent-stop"_s), tr("Stop")
-                , this, [download] { download->stop(); });
-        }
-        if (resumable)
-        {
-            menu->addAction(UIThemeManager::instance()->getIcon(u"torrent-start"_s), tr("Resume")
-                , this, [download] { download->start(); });
-        }
-        menu->addAction(UIThemeManager::instance()->getIcon(u"view-refresh"_s), tr("Restart")
-            , this, [download] { download->restart(); });
-
-        menu->addAction(UIThemeManager::instance()->getIcon(u"directory"_s), tr("Open destination folder")
-            , this, [download]
-        {
-            if (!download->savePath().isEmpty())
-                Utils::Gui::openPath(download->contentPath().isEmpty() ? download->savePath() : download->contentPath());
+            for (Download::MediaDownload *d : selected)
+                d->restart();
         });
 
         menu->addSeparator();
-        menu->addAction(UIThemeManager::instance()->getIcon(u"list-remove"_s), tr("&Remove")
-            , this, [this] { removeSelected(false); });
+        menu->addAction(theme->getIcon(u"list-remove"_s), tr("&Remove"), this, [this] { removeSelected(false); });
+
+        menu->addSeparator();
+        menu->addAction(theme->getIcon(u"set-location"_s, u"inode-directory"_s), tr("Set loc&ation..."), this, [this, selected]
+        {
+            const QString dir = QFileDialog::getExistingDirectory(this, tr("Choose save path"), selected.first()->savePath().data());
+            if (dir.isEmpty())
+                return;
+            for (Download::MediaDownload *d : selected)
+            {
+                if (!d->setLocation(Path(dir)))
+                    QMessageBox::warning(this, tr("Set location"), tr("Could not move '%1'. Stop it first or check the destination.").arg(d->name()));
+            }
+        });
+        if (single)
+        {
+            menu->addAction(theme->getIcon(u"edit-rename"_s), tr("Re&name..."), this, [this, first]
+            {
+                bool ok = false;
+                const QString name = QInputDialog::getText(this, tr("Rename"), tr("New name:"), QLineEdit::Normal, first->name(), &ok);
+                if (ok)
+                    first->setName(name.trimmed());
+            });
+        }
+
+        auto *copyMenu = menu->addMenu(theme->getIcon(u"edit-copy"_s), tr("Cop&y"));
+        const auto copyAction = [this, copyMenu, selected](const QIcon &icon, const QString &text, const std::function<QString(const Download::MediaDownload *)> &field)
+        {
+            copyMenu->addAction(icon, text, this, [selected, field]
+            {
+                QStringList values;
+                for (const Download::MediaDownload *d : selected)
+                    values.append(field(d));
+                QGuiApplication::clipboard()->setText(values.join(u'\n'));
+            });
+        };
+        copyAction(theme->getIcon(u"name"_s, u"edit-copy"_s), tr("&Name"), [](const Download::MediaDownload *d) { return d->name(); });
+        copyAction(theme->getIcon(u"insert-link"_s, u"edit-copy"_s), tr("&Link"), [](const Download::MediaDownload *d) { return d->url(); });
+        copyAction(theme->getIcon(u"directory"_s, u"edit-copy"_s), tr("Content &Path"), [](const Download::MediaDownload *d)
+        {
+            return (d->contentPath().isEmpty() ? d->savePath() : d->contentPath()).toString();
+        });
+        copyAction(theme->getIcon(u"help-about"_s, u"edit-copy"_s), tr("Download &ID"), [](const Download::MediaDownload *d) { return d->id(); });
+
+        menu->addSeparator();
+        auto *preview = menu->addAction(theme->getIcon(u"view-preview"_s), tr("Pre&view file..."), this, [selected]
+        {
+            for (const Download::MediaDownload *d : selected)
+            {
+                const QString file = mainFileOf(d);
+                if (!file.isEmpty())
+                    Utils::Gui::openPath(Path(file));
+            }
+        });
+        preview->setEnabled(std::ranges::any_of(selected, [](const Download::MediaDownload *d) { return !mainFileOf(d).isEmpty(); }));
+        menu->addAction(theme->getIcon(u"directory"_s), tr("Open destination &folder"), this, &MediaDownloadsWidget::openSelectedFolder);
     }
 
     menu->popup(m_view->viewport()->mapToGlobal(pos));
@@ -211,7 +304,7 @@ void MediaDownloadsWidget::startSelected()
     {
         if (Download::MediaDownload *d = m_model->downloadForRow(idx.row()))
         {
-            if (d->state() == Download::DownloadState::Stopped || d->state() == Download::DownloadState::Errored)
+            if ((d->state() == Download::DownloadState::Stopped) || (d->state() == Download::DownloadState::Errored))
                 d->start();
         }
     }

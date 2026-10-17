@@ -1,5 +1,6 @@
 #include "mediadownload.h"
 
+#include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -129,6 +130,36 @@ void Download::MediaDownload::start()
     m_errorMessage.clear();
     setState(DownloadState::Downloading);
     m_process->start(QIODevice::ReadOnly);
+}
+
+void Download::MediaDownload::setName(const QString &name)
+{
+    if (name.isEmpty() || (name == m_params.name))
+        return;
+    m_params.name = name;
+    emit updated(this);
+}
+
+bool Download::MediaDownload::setLocation(const Path &newSavePath)
+{
+    if (!isFinished() || newSavePath.isEmpty())
+        return false;
+
+    if (!m_params.contentPath.isEmpty() && QDir(m_params.contentPath.data()).exists())
+    {
+        const Path target = newSavePath / Path(m_params.contentPath.filename());
+        if (target != m_params.contentPath)
+        {
+            QDir().mkpath(newSavePath.data());
+            if (!QDir().rename(m_params.contentPath.data(), target.data()))
+                return false;
+            m_params.contentPath = target;
+        }
+    }
+
+    m_params.savePath = newSavePath;
+    emit updated(this);
+    return true;
 }
 
 void Download::MediaDownload::restart()

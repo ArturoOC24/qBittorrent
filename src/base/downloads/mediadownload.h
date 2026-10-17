@@ -75,6 +75,10 @@ namespace Download
 
         bool isFinished() const;         // completed, stopped or errored
 
+        void setName(const QString &name);
+        // Moves the finished download's folder under `newSavePath`. Fails while it is running.
+        bool setLocation(const Path &newSavePath);
+
         void start();     // starts or resumes (yt-dlp continues partial files)
         void restart();   // discards partial/previous files and downloads again
         void stop();
