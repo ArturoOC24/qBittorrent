@@ -2,6 +2,7 @@
 
 #include <QJsonObject>
 #include <QProcess>
+#include <QProcessEnvironment>
 
 #include "base/global.h"
 
@@ -134,8 +135,14 @@ void Download::MediaDownload::buildProcess()
     m_process = new QProcess(this);
     m_process->setProgram(m_enginePath.toString());
 
+    // Make yt-dlp print UTF-8 so titles with non-ASCII characters survive the pipe.
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(u"PYTHONUTF8"_s, u"1"_s);
+    env.insert(u"PYTHONIOENCODING"_s, u"utf-8"_s);
+    m_process->setProcessEnvironment(env);
+
     QStringList args;
-    args << u"--no-colors"_s << u"--newline"_s << u"--no-playlist"_s;
+    args << u"--encoding"_s << u"utf-8"_s << u"--no-colors"_s << u"--newline"_s << u"--no-playlist"_s;
     // Machine-readable progress on every update.
     args << u"--progress-template"_s
          << (u"download:"_s + PROGRESS_MARKER
