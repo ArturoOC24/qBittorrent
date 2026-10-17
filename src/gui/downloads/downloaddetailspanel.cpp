@@ -21,8 +21,8 @@
 #include "base/bittorrent/infohash.h"
 #include "base/bittorrent/torrent.h"
 #include "base/downloads/mediadownload.h"
+#include "base/types.h"
 #include "base/utils/misc.h"
-#include "gui/collapsiblesplitter.h"
 #include "gui/uithememanager.h"
 #include "gui/utils.h"
 
@@ -52,8 +52,10 @@ DownloadDetailsPanel::DownloadDetailsPanel(QWidget *parent)
     // Same object name as the torrent properties panel so it inherits its card styling.
     setObjectName(u"propertiesPanel"_s);
 
+    // Same outer margins as the torrent properties panel (propertieswidget.ui).
     auto *outer = new QHBoxLayout(this);
-    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setContentsMargins(10, 0, 10, 0);
+    outer->setSpacing(0);
 
     auto *tabs = new QTabWidget(this);
     tabs->setTabPosition(QTabWidget::South);
@@ -145,42 +147,6 @@ DownloadDetailsPanel::DownloadDetailsPanel(QWidget *parent)
     });
 
     clear();
-}
-
-QSplitter *DownloadDetailsPanel::createSplitter(QWidget *view, DownloadDetailsPanel *panel, QWidget *parent)
-{
-    auto *splitter = new CollapsibleSplitter(Qt::Vertical, parent);
-    splitter->setChildrenCollapsible(false);
-    splitter->setHandleWidth(15);
-    splitter->setFrameShape(QFrame::NoFrame);
-    splitter->addWidget(view);
-    splitter->addWidget(panel);
-    splitter->setCollapsible(1, true);
-    splitter->setStretchFactor(0, 3);
-    splitter->setStretchFactor(1, 2);
-
-    if (auto *handle = qobject_cast<CollapsibleSplitterHandle *>(splitter->handle(1)))
-    {
-        QToolButton *pill = handle->toggleButton();
-        const auto refresh = [splitter, pill]
-        {
-            const bool hidden = (splitter->sizes().value(1) == 0);
-            pill->setIcon(UIThemeManager::instance()->getIcon(hidden ? u"sort-asc"_s : u"sort-desc"_s));
-            pill->setToolTip(hidden ? tr("Show details panel") : tr("Hide details panel"));
-        };
-        refresh();
-        QObject::connect(splitter, &QSplitter::splitterMoved, pill, refresh);
-        QObject::connect(pill, &QToolButton::clicked, splitter, [splitter, refresh]
-        {
-            const int total = splitter->height();
-            if (splitter->sizes().value(1) == 0)
-                splitter->setSizes({(total * 3) / 5, (total * 2) / 5});
-            else
-                splitter->setSizes({total, 0});
-            refresh();
-        });
-    }
-    return splitter;
 }
 
 void DownloadDetailsPanel::clear()
@@ -329,7 +295,7 @@ void DownloadDetailsPanel::showTorrent(const BitTorrent::Torrent *t, const QStri
         {tr("Downloaded"), sizeText(t->totalDownload())},
         {tr("Size"), sizeText(t->totalSize())},
         {tr("Speed"), speedText(t->downloadPayloadRate())},
-        {tr("ETA"), etaText(t->eta())}
+        {tr("ETA"), etaText((t->eta() < MAX_ETA) ? t->eta() : -1)}
     };
     const Fields info {
         {tr("Name"), t->name()},

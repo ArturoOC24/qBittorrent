@@ -4,6 +4,7 @@
 #include "base/bittorrent/torrent.h"
 #include "base/downloads/mediadownload.h"
 #include "base/downloads/mediadownloadmanager.h"
+#include "base/types.h"
 #include "base/utils/misc.h"
 #include "downloadvisuals.h"
 
@@ -114,7 +115,7 @@ QVariant AllDownloadsModel::torrentData(const BitTorrent::Torrent *t, const int 
     case TR_PROGRESS: return u"%1%"_s.arg(static_cast<int>(t->progress() * 100));
     case TR_STATUS: return torrentStatus(t);
     case TR_SPEED: return (t->downloadPayloadRate() > 0) ? Utils::Misc::friendlyUnit(t->downloadPayloadRate(), true) : u""_s;
-    case TR_ETA: return (t->eta() > 0) ? Utils::Misc::userFriendlyDuration(t->eta()) : u""_s;
+    case TR_ETA: return ((t->eta() > 0) && (t->eta() < MAX_ETA)) ? Utils::Misc::userFriendlyDuration(t->eta()) : u""_s;
     case TR_SAVE_PATH: return t->savePath().toString();
     default: return {};
     }

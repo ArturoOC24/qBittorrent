@@ -178,28 +178,44 @@ namespace
     }
 }
 
+// The panel may sit inside a container (the shared details stack) rather than
+// directly in the splitter: these find the splitter and the pane it manages.
+QWidget *PropertiesWidget::splitterPane() const
+{
+    auto *pane = const_cast<PropertiesWidget *>(this);
+    QWidget *widget = pane;
+    while (widget->parentWidget() && !qobject_cast<QSplitter *>(widget->parentWidget()))
+        widget = widget->parentWidget();
+    return widget;
+}
+
+QSplitter *PropertiesWidget::hostSplitter() const
+{
+    return qobject_cast<QSplitter *>(splitterPane()->parentWidget());
+}
+
 void PropertiesWidget::setVisibility(const bool visible)
 {
     if (!visible && (m_state == VISIBLE))
     {
         // Fully collapse: the panel (tabs included) shrinks to zero height,
         // leaving only the toggle pill on the splitter handle
-        auto *hSplitter = static_cast<QSplitter *>(parentWidget());
+        auto *hSplitter = hostSplitter();
         m_slideSizes = hSplitter->sizes();
         m_state = REDUCED;
         emit panelVisibilityChanged(false);
         animateSplitterBottom(hSplitter, 0, this, [this]
         {
-            setMaximumSize(maximumSize().width(), 0);
+            splitterPane()->setMaximumSize(splitterPane()->maximumSize().width(), 0);
         });
         return;
     }
 
     if (visible && (m_state == REDUCED))
     {
-        auto *hSplitter = static_cast<QSplitter *>(parentWidget());
+        auto *hSplitter = hostSplitter();
         m_state = VISIBLE;
-        setMaximumSize(maximumSize().width(), QWIDGETSIZE_MAX);
+        splitterPane()->setMaximumSize(splitterPane()->maximumSize().width(), QWIDGETSIZE_MAX);
         const int targetBottom = (m_slideSizes.size() == 2) ? m_slideSizes[1] : (hSplitter->geometry().height() / 3);
         emit panelVisibilityChanged(true);
         animateSplitterBottom(hSplitter, targetBottom, this, [this]
@@ -360,7 +376,7 @@ void PropertiesWidget::readSettings()
     {
         m_slideSizes << sizesStr.first().toInt();
         m_slideSizes << sizesStr.last().toInt();
-        auto *hSplitter = static_cast<QSplitter *>(parentWidget());
+        auto *hSplitter = hostSplitter();
         hSplitter->setSizes(m_slideSizes);
     }
     const int currentTab = pref->getPropCurTab();
@@ -376,7 +392,7 @@ void PropertiesWidget::saveSettings()
     Preferences *const pref = Preferences::instance();
     pref->setPropVisible(m_state == VISIBLE);
     // Splitter sizes
-    auto *hSplitter = static_cast<QSplitter *>(parentWidget());
+    auto *hSplitter = hostSplitter();
     QList<int> sizes;
     if (m_state == VISIBLE)
         sizes = hSplitter->sizes();

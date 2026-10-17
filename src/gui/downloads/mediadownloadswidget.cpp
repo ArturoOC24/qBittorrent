@@ -85,16 +85,25 @@ MediaDownloadsWidget::MediaDownloadsWidget(QWidget *parent)
     const auto *permDeleteHotkey = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Delete), m_view, nullptr, nullptr, Qt::WidgetShortcut);
     connect(permDeleteHotkey, &QShortcut::activated, this, [this] { removeSelected(true); });
 
-    m_details = new DownloadDetailsPanel(this);
-    layout->addWidget(DownloadDetailsPanel::createSplitter(m_view, m_details, this), 1);
+    layout->addWidget(m_view, 1);
 
     connect(m_view->selectionModel(), &QItemSelectionModel::currentRowChanged, this, &MediaDownloadsWidget::refreshDetails);
     connect(m_model, &QAbstractItemModel::dataChanged, this, &MediaDownloadsWidget::refreshDetails);
     connect(m_model, &QAbstractItemModel::rowsRemoved, this, &MediaDownloadsWidget::refreshDetails);
 }
 
+void MediaDownloadsWidget::setDetailsPanel(DownloadDetailsPanel *panel)
+{
+    m_details = panel;
+    refreshDetails();
+}
+
 void MediaDownloadsWidget::refreshDetails()
 {
+    // The panel is shared between tabs: only the visible tab drives it.
+    if (!m_details || !isVisible())
+        return;
+
     const QModelIndex current = m_view->currentIndex();
     Download::MediaDownload *download = current.isValid() ? m_model->downloadForRow(current.row()) : nullptr;
     if (!download)

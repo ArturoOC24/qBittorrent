@@ -48,16 +48,25 @@ AllDownloadsWidget::AllDownloadsWidget(QWidget *parent)
     m_view->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_view, &QWidget::customContextMenuRequested, this, &AllDownloadsWidget::showContextMenu);
 
-    m_details = new DownloadDetailsPanel(this);
-    layout->addWidget(DownloadDetailsPanel::createSplitter(m_view, m_details, this), 1);
+    layout->addWidget(m_view, 1);
 
     connect(m_view->selectionModel(), &QItemSelectionModel::currentRowChanged, this, &AllDownloadsWidget::refreshDetails);
     connect(m_model, &QAbstractItemModel::dataChanged, this, &AllDownloadsWidget::refreshDetails);
     connect(m_model, &QAbstractItemModel::rowsRemoved, this, &AllDownloadsWidget::refreshDetails);
 }
 
+void AllDownloadsWidget::setDetailsPanel(DownloadDetailsPanel *panel)
+{
+    m_details = panel;
+    refreshDetails();
+}
+
 void AllDownloadsWidget::refreshDetails()
 {
+    // The panel is shared between tabs: only the visible tab drives it.
+    if (!m_details || !isVisible())
+        return;
+
     const QModelIndex current = m_view->currentIndex();
     if (!current.isValid())
     {

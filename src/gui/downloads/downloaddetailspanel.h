@@ -12,7 +12,6 @@ class QGridLayout;
 class QGroupBox;
 class QLabel;
 class QPushButton;
-class QSplitter;
 class QStackedLayout;
 class QTreeView;
 
@@ -37,10 +36,6 @@ public:
     using Fields = QList<QPair<QString, QString>>;
 
     explicit DownloadDetailsPanel(QWidget *parent = nullptr);
-
-    // Stacks `view` above a new panel in a collapsible splitter (with the same
-    // toggle pill as the Transfers tab) and returns the splitter.
-    static QSplitter *createSplitter(QWidget *view, DownloadDetailsPanel *panel, QWidget *parent);
 
     void clear();
     void showMedia(const Download::MediaDownload *download, const QString &status);

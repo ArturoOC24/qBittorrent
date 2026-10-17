@@ -62,6 +62,8 @@ class StatsDialog;
 class StatusBar;
 class TorrentCreatorDialog;
 class AllDownloadsWidget;
+class DownloadDetailsPanel;
+class QStackedWidget;
 class MediaDownloadsWidget;
 class TransferListFiltersWidget;
 class TransferListWidget;
@@ -128,6 +130,7 @@ private slots:
     void saveSettings() const;
     void loadSettings();
     void saveSplitterSettings() const;
+    void updateDetailsPanel();
     void tabChanged(int newTab);
     bool defineUILockPassword();
     void clearUILockPassword();
@@ -281,6 +284,7 @@ private:
 #ifdef ENABLE_MEDIADL
     MediaDownloadsWidget *m_mediaDownloadsWidget = nullptr;
     AllDownloadsWidget *m_allDownloadsWidget = nullptr;
+    DownloadDetailsPanel *m_downloadDetails = nullptr;
 #endif
     bool m_displaySpeedInTitle = false;
     bool m_forceExit = false;
@@ -294,6 +298,8 @@ private:
     QAction *m_queueSeparator = nullptr;
     QAction *m_queueSeparatorMenu = nullptr;
     QSplitter *m_splitter = nullptr;
+    QSplitter *m_detailsSplitter = nullptr;
+    QStackedWidget *m_detailsStack = nullptr;
     QWidget *m_transfersTab = nullptr;
     QWidget *m_filterBar = nullptr;
     QComboBox *m_statusFilterComboBox = nullptr;

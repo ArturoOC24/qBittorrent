@@ -29,11 +29,14 @@ public:
     void stopSelected();
     void openSelectedFolder();
 
+    // The details panel is owned by the main window and shared between tabs.
+    void setDetailsPanel(DownloadDetailsPanel *panel);
+    void refreshDetails();
+
 private:
     void showContextMenu(const QPoint &pos);
     Download::MediaDownload *selectedDownload() const;
 
-    void refreshDetails();
 
     DownloadsView *m_view = nullptr;
     DownloadDetailsPanel *m_details = nullptr;

@@ -37,6 +37,7 @@
 
 class QTabBar;
 class QPushButton;
+class QSplitter;
 class QTreeView;
 
 class LineEdit;
@@ -104,6 +105,9 @@ private slots:
     void updateSavePath(BitTorrent::Torrent *torrent);
 
 private:
+    QWidget *splitterPane() const;
+    QSplitter *hostSplitter() const;
+
     QPushButton *getButtonFromIndex(int index);
     void showContentFilterContextMenu();
     void setContentFilterPattern();

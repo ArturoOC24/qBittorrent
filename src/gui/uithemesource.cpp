@@ -168,6 +168,9 @@ QByteArray DefaultThemeSource::readStyleSheet()
         // The properties panel is a rounded card floating over the table
         // background; the panel widget itself matches the table color.
         "#propertiesPanel { background: #21262D; }"
+        // The shared details area under the tabs continues the table background,
+        // so the details card looks like part of the list rather than outside it.
+        "#detailsArea, #detailsSplitter::handle { background: #21262D; }"
         "#propertiesPanel QTabWidget::pane { background: #2C3138; border: none; border-radius: 8px; padding: 8px; }"
         "#propertiesPanel QTabWidget QStackedWidget { background: #2C3138; }"
         "#propertiesPanel QTabWidget QStackedWidget > QWidget { background: #2C3138; }"

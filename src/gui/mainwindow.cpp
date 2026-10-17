@@ -54,6 +54,7 @@
 #include <QPushButton>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QString>
 #include <QTimer>
@@ -120,6 +121,7 @@
 #include "transferlistfilterswidget.h"
 #ifdef ENABLE_MEDIADL
 #include "downloads/alldownloadswidget.h"
+#include "downloads/downloaddetailspanel.h"
 #include "downloads/mediadownloadswidget.h"
 #ifdef ENABLE_MEDIADL
 #include "base/downloads/mediadownloadmanager.h"
@@ -269,10 +271,16 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
 
     m_splitter = new QSplitter(Qt::Horizontal, this);
 
-    auto *hSplitter = new CollapsibleSplitter(Qt::Vertical, this);
-    hSplitter->setChildrenCollapsible(false);
-    hSplitter->setHandleWidth(15);
-    hSplitter->setFrameShape(QFrame::NoFrame);
+    // One details panel for every downloads tab: a vertical splitter holds the
+    // tab widget on top and a stack with the per-tab details content below, so
+    // the panel keeps its size and position whatever tab is showing.
+    m_detailsSplitter = new CollapsibleSplitter(Qt::Vertical, this);
+    m_detailsSplitter->setChildrenCollapsible(false);
+    m_detailsSplitter->setHandleWidth(15);
+    m_detailsSplitter->setFrameShape(QFrame::NoFrame);
+    m_detailsSplitter->setObjectName(u"detailsSplitter"_s);
+    m_detailsStack = new QStackedWidget(m_detailsSplitter);
+    m_detailsStack->setObjectName(u"detailsArea"_s);
 
     // Torrent filter
     auto *columnFilterSpacer = new QWidget;
@@ -347,15 +355,22 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
         connect(btSession, &BitTorrent::Session::tagRemoved, this, &MainWindow::refreshTagComboBox);
     }
 
-    m_propertiesWidget = new PropertiesWidget(hSplitter);
+    m_propertiesWidget = new PropertiesWidget(m_detailsStack);
     m_propertiesWidget->setObjectName(u"propertiesPanel"_s);
     connect(m_transferListWidget, &TransferListWidget::currentTorrentChanged, m_propertiesWidget, &PropertiesWidget::loadTorrentInfos);
-    hSplitter->addWidget(m_transferListWidget);
-    hSplitter->addWidget(m_propertiesWidget);
-    hSplitter->setCollapsible(1, true);
+    m_detailsStack->addWidget(m_propertiesWidget);
+#ifdef ENABLE_MEDIADL
+    m_downloadDetails = new DownloadDetailsPanel(m_detailsStack);
+    m_detailsStack->addWidget(m_downloadDetails);
+#endif
 
     // Wire the toggle pill on the splitter handle to collapse/expand the panel.
-    if (auto *toggleHandle = qobject_cast<CollapsibleSplitterHandle *>(hSplitter->handle(1)))
+    m_detailsSplitter->addWidget(m_tabs);
+    m_detailsSplitter->addWidget(m_detailsStack);
+    m_detailsSplitter->setCollapsible(1, true);
+    m_detailsSplitter->setStretchFactor(0, 1);
+    m_detailsSplitter->setStretchFactor(1, 0);
+    if (auto *toggleHandle = qobject_cast<CollapsibleSplitterHandle *>(m_detailsSplitter->handle(1)))
     {
         QToolButton *pill = toggleHandle->toggleButton();
         const auto refreshPillIcon = [this, pill]
@@ -371,7 +386,7 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
         connect(m_propertiesWidget, &PropertiesWidget::panelVisibilityChanged, this, [refreshPillIcon](bool) { refreshPillIcon(); });
     }
 
-    m_splitter->addWidget(hSplitter);
+    m_splitter->addWidget(m_transferListWidget);
     m_splitter->setCollapsible(0, false);
 
     // Top filter bar above the transfer list holds the column filter (search
@@ -407,6 +422,7 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
 
 #ifdef ENABLE_MEDIADL
     m_mediaDownloadsWidget = new MediaDownloadsWidget(this);
+    m_mediaDownloadsWidget->setDetailsPanel(m_downloadDetails);
     m_tabs->addTab(m_mediaDownloadsWidget,
 #ifndef Q_OS_MACOS
         UIThemeManager::instance()->getIcon(u"download"_s, u"downloads"_s),
@@ -415,6 +431,7 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
 
     // Unified overview tab, placed first.
     m_allDownloadsWidget = new AllDownloadsWidget(this);
+    m_allDownloadsWidget->setDetailsPanel(m_downloadDetails);
     m_tabs->insertTab(0, m_allDownloadsWidget,
 #ifndef Q_OS_MACOS
         UIThemeManager::instance()->getIcon(u"download"_s, u"folder-remote"_s),
@@ -435,7 +452,7 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     }
     connect(m_columnFilterComboBox, &QComboBox::currentIndexChanged, this, &MainWindow::applyTransferListFilter);
     connect(m_columnFilterEdit, &LineEdit::textUpdated, this, &MainWindow::applyTransferListFilter);
-    connect(hSplitter, &QSplitter::splitterMoved, this, &MainWindow::saveSettings);
+    connect(m_detailsSplitter, &QSplitter::splitterMoved, this, &MainWindow::saveSettings);
     connect(m_splitter, &QSplitter::splitterMoved, this, &MainWindow::saveSplitterSettings);
 
 #ifdef Q_OS_MACOS
@@ -443,7 +460,7 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     m_ui->centralWidgetLayout->addSpacing(8);
 #endif
 
-    m_ui->centralWidgetLayout->addWidget(m_tabs);
+    m_ui->centralWidgetLayout->addWidget(m_detailsSplitter);
 
     m_queueSeparator = m_ui->toolBar->insertSeparator(m_ui->actionTopQueuePos);
     m_queueSeparatorMenu = m_ui->menuEdit->insertSeparator(m_ui->actionTopQueuePos);
@@ -1498,7 +1515,7 @@ void MainWindow::toggleFocusBetweenLineEdits()
 
 void MainWindow::updateNbTorrents()
 {
-    m_tabs->setTabText(0, tr("Transfers (%1)").arg(m_transferListWidget->getSourceModel()->rowCount()));
+    m_tabs->setTabText(m_tabs->indexOf(m_transfersTab), tr("Transfers (%1)").arg(m_transferListWidget->getSourceModel()->rowCount()));
 }
 
 void MainWindow::on_actionDocumentation_triggered() const
@@ -1506,10 +1523,41 @@ void MainWindow::on_actionDocumentation_triggered() const
     QDesktopServices::openUrl(QUrl(u"https://wiki.qbittorrent.org"_s));
 }
 
+// Shows the details content matching the current tab, or hides the panel for
+// tabs without details (search, RSS, log...).
+void MainWindow::updateDetailsPanel()
+{
+    if (!m_detailsStack || !m_tabs)
+        return;
+
+    QWidget *current = m_tabs->currentWidget();
+    QWidget *page = nullptr;
+    if (current == m_transfersTab)
+        page = m_propertiesWidget;
+#ifdef ENABLE_MEDIADL
+    else if ((current == m_mediaDownloadsWidget) || (current == m_allDownloadsWidget))
+        page = m_downloadDetails;
+#endif
+
+    m_detailsStack->setVisible(page != nullptr);
+    if (!page)
+        return;
+    m_detailsStack->setCurrentWidget(page);
+
+#ifdef ENABLE_MEDIADL
+    if (current == m_mediaDownloadsWidget)
+        m_mediaDownloadsWidget->refreshDetails();
+    else if (current == m_allDownloadsWidget)
+        m_allDownloadsWidget->refreshDetails();
+#endif
+}
+
 void MainWindow::tabChanged([[maybe_unused]] const int newTab)
 {
     // We cannot rely on the index newTab
     // because the tab order is undetermined now
+    updateDetailsPanel();
+
     if (m_tabs->currentWidget() == m_transfersTab)
     {
         qDebug("Changed tab to transfer list, refreshing the list");

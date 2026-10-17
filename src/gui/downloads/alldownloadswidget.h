@@ -22,8 +22,11 @@ public:
     void stopSelected();
     void openSelectedFolder();
 
-private:
+    // The details panel is owned by the main window and shared between tabs.
+    void setDetailsPanel(DownloadDetailsPanel *panel);
     void refreshDetails();
+
+private:
     void showContextMenu(const QPoint &pos);
 
     DownloadsView *m_view = nullptr;
