@@ -297,6 +297,16 @@ if (SEARCH)
     )
 endif()
 
+if (MEDIADL)
+    target_compile_definitions(qbt_base PUBLIC ENABLE_MEDIADL)
+    target_sources(qbt_base PRIVATE
+        downloads/mediadownload.h
+        downloads/mediadownloadmanager.h
+        downloads/mediadownload.cpp
+        downloads/mediadownloadmanager.cpp
+    )
+endif()
+
 if (DBUS)
     target_link_libraries(qbt_base PUBLIC Qt::DBus)
 endif()

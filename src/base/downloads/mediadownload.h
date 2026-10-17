@@ -1,0 +1,104 @@
+/*
+ * Media download manager for qBittorrent (Modern UI fork).
+ * Represents a single non-torrent download (currently handled by yt-dlp).
+ */
+
+#pragma once
+
+#include <QtContainerFwd>
+#include <QDateTime>
+#include <QJsonObject>
+#include <QObject>
+#include <QString>
+
+#include "base/path.h"
+
+class QProcess;
+
+namespace Download
+{
+    enum class EngineType
+    {
+        YtDlp
+    };
+
+    enum class DownloadState
+    {
+        Queued,
+        Downloading,
+        Moving,
+        Completed,
+        Stopped,
+        Errored
+    };
+
+    // Persisted description of a download job.
+    struct MediaDownloadParams
+    {
+        QString id;
+        QString url;
+        EngineType engine = EngineType::YtDlp;
+        QString name;
+        Path savePath;        // final (completed) directory
+        Path tempPath;        // intermediate (incomplete) directory; empty = same as savePath
+        QString format;       // yt-dlp format selector; empty = engine default
+
+        QJsonObject toJson() const;
+        static MediaDownloadParams fromJson(const QJsonObject &obj);
+    };
+
+    class MediaDownload final : public QObject
+    {
+        Q_OBJECT
+        Q_DISABLE_COPY_MOVE(MediaDownload)
+
+    public:
+        MediaDownload(MediaDownloadParams params, Path enginePath, QObject *parent = nullptr);
+        ~MediaDownload() override;
+
+        QString id() const;
+        QString url() const;
+        QString name() const;
+        EngineType engine() const;
+        DownloadState state() const;
+        int progress() const;            // 0..100
+        qint64 totalSize() const;        // bytes, -1 if unknown
+        qint64 downloadedSize() const;   // bytes
+        qint64 downloadSpeed() const;    // bytes/s
+        int eta() const;                 // seconds, -1 if unknown
+        QString errorMessage() const;
+        Path savePath() const;
+        QDateTime addedTime() const;
+        MediaDownloadParams params() const;
+
+        bool isFinished() const;         // completed, stopped or errored
+
+        void start();
+        void stop();
+
+    signals:
+        void updated(MediaDownload *download);
+        void finished(MediaDownload *download);
+
+    private:
+        void setState(DownloadState state);
+        void buildProcess();
+        void onReadyReadStandardOutput();
+        void onProcessFinished(int exitCode);
+        void parseLine(const QString &line);
+
+        MediaDownloadParams m_params;
+        Path m_enginePath;
+        QProcess *m_process = nullptr;
+        QByteArray m_stdoutBuffer;
+
+        DownloadState m_state = DownloadState::Queued;
+        int m_progress = 0;
+        qint64 m_totalSize = -1;
+        qint64 m_downloadedSize = 0;
+        qint64 m_downloadSpeed = 0;
+        int m_eta = -1;
+        QString m_errorMessage;
+        QDateTime m_addedTime;
+    };
+}

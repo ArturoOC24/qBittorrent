@@ -88,6 +88,9 @@
 #ifdef ENABLE_SEARCH
 #include "base/search/searchpluginmanager.h"
 #endif
+#ifdef ENABLE_MEDIADL
+#include "base/downloads/mediadownloadmanager.h"
+#endif
 #include "base/settingsstorage.h"
 #include "base/torrentfileswatcher.h"
 #include "base/utils/fs.h"
@@ -997,6 +1000,9 @@ int Application::exec()
         new RSS::Session; // create RSS::Session singleton
         new RSS::AutoDownloader(this); // create RSS::AutoDownloader singleton
 #endif
+#ifdef ENABLE_MEDIADL
+        Download::MediaDownloadManager::initInstance();
+#endif
 
 #ifndef DISABLE_GUI
         const auto *btSession = BitTorrent::Session::instance();
@@ -1516,6 +1522,9 @@ void Application::cleanup()
 #ifdef ENABLE_RSS
     delete RSS::AutoDownloader::instance();
     delete RSS::Session::instance();
+#endif
+#ifdef ENABLE_MEDIADL
+    Download::MediaDownloadManager::freeInstance();
 #endif
 
     TorrentFilesWatcher::freeInstance();
