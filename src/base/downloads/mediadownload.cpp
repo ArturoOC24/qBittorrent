@@ -1,5 +1,7 @@
 #include "mediadownload.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -15,6 +17,7 @@ namespace
     const QString PROGRESS_MARKER = u"QBTDL|"_s;
     const QString NAME_MARKER = u"QBTNAME|"_s;
     const QString FILE_MARKER = u"QBTFILE|"_s;
+    const QString STREAMS_MARKER = u"QBTSTREAMS|"_s;
 
     QString engineToString(const Download::EngineType engine)
     {
@@ -117,6 +120,11 @@ void Download::MediaDownload::start()
         return;
 
     m_downloadSpeed = 0;
+    m_streamSizes.clear();
+    m_streamCount = 1;
+    m_streamIndex = 0;
+    m_doneBytes = 0;
+    m_currentFile.clear();
     buildProcess();
     m_errorMessage.clear();
     setState(DownloadState::Downloading);
@@ -191,11 +199,14 @@ void Download::MediaDownload::buildProcess()
     // Machine-readable progress on every update.
     args << u"--progress-template"_s
          << (u"download:"_s + PROGRESS_MARKER
-             + u"%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s"_s);
+             + u"%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.filename)s"_s);
     // Print the resolved title once, before the download starts.
     args << u"--print"_s << (u"before_dl:"_s + NAME_MARKER + u"%(title)s"_s);
     // ... and the resolved output file, from which the per-download folder is derived.
     args << u"--print"_s << (u"before_dl:"_s + FILE_MARKER + u"%(filename)s"_s);
+    // Size of every stream (video + audio are fetched separately), as JSON lists.
+    args << u"--print"_s << (u"before_dl:"_s + STREAMS_MARKER
+        + u"%(requested_formats.:.filesize)j|%(requested_formats.:.filesize_approx)j|%(filesize,filesize_approx)s"_s);
     args << u"--write-thumbnail"_s;
     // Output template + paths. yt-dlp downloads into "temp" then moves to "home"
     // on completion, which maps directly onto the incomplete/completed folders.
@@ -259,10 +270,62 @@ void Download::MediaDownload::parseLine(const QString &line)
         return;
     }
 
+    if (line.startsWith(STREAMS_MARKER))
+    {
+        const QStringList parts = line.mid(STREAMS_MARKER.size()).split(u'|');
+        if (parts.size() >= 3)
+        {
+            const auto parseList = [](const QString &text) -> QList<qint64>
+            {
+                QList<qint64> result;
+                const QJsonArray array = QJsonDocument::fromJson(text.toUtf8()).array();
+                for (const QJsonValue &v : array)
+                    result.append(v.isDouble() ? static_cast<qint64>(v.toDouble()) : -1);
+                return result;
+            };
+
+            const QList<qint64> exact = parseList(parts.at(0));
+            const QList<qint64> approx = parseList(parts.at(1));
+            m_streamSizes.clear();
+            for (int i = 0; i < std::max(exact.size(), approx.size()); ++i)
+            {
+                qint64 size = (i < exact.size()) ? exact.at(i) : -1;
+                if (size <= 0)
+                    size = (i < approx.size()) ? approx.at(i) : -1;
+                m_streamSizes.append(size);
+            }
+
+            if (m_streamSizes.isEmpty())
+            {
+                bool ok = false;
+                const qint64 single = static_cast<qint64>(parts.at(2).toDouble(&ok));
+                m_streamSizes.append(ok ? single : -1);
+            }
+            m_streamCount = static_cast<int>(m_streamSizes.size());
+            m_streamIndex = 0;
+            m_doneBytes = 0;
+            m_currentFile.clear();
+
+            qint64 sum = 0;
+            bool allKnown = true;
+            for (const qint64 size : std::as_const(m_streamSizes))
+            {
+                if (size > 0)
+                    sum += size;
+                else
+                    allKnown = false;
+            }
+            if (allKnown && (sum > 0))
+                m_totalSize = sum;
+            emit updated(this);
+        }
+        return;
+    }
+
     if (line.startsWith(PROGRESS_MARKER))
     {
         const QStringList parts = line.mid(PROGRESS_MARKER.size()).split(u'|');
-        if (parts.size() < 6)
+        if (parts.size() < 9)
             return;
 
         const auto toNum = [](const QString &s) -> qint64
@@ -274,21 +337,60 @@ void Download::MediaDownload::parseLine(const QString &line)
 
         const QString status = parts.at(0);
         const qint64 downloaded = toNum(parts.at(1));
-        qint64 total = toNum(parts.at(2));
-        if (total < 0)
-            total = toNum(parts.at(3)); // fall back to the estimate
+        qint64 streamTotal = toNum(parts.at(2));
+        if (streamTotal < 0)
+            streamTotal = toNum(parts.at(3)); // fall back to the estimate
         const qint64 speed = toNum(parts.at(4));
         const qint64 eta = toNum(parts.at(5));
+        const qint64 fragIndex = toNum(parts.at(6));
+        const qint64 fragCount = toNum(parts.at(7));
+        const QString file = parts.mid(8).join(u'|');
 
-        if (downloaded >= 0)
-            m_downloadedSize = downloaded;
-        m_totalSize = total;
+        // A new file name means the previous stream is complete.
+        if (!m_currentFile.isEmpty() && (file != m_currentFile))
+        {
+            const qint64 knownSize = (m_streamIndex < m_streamSizes.size()) ? m_streamSizes.at(m_streamIndex) : -1;
+            m_doneBytes += (knownSize > 0) ? knownSize : m_streamLastTotal;
+            m_streamIndex = std::min(m_streamIndex + 1, m_streamCount - 1);
+        }
+        m_currentFile = file;
+
+        qint64 knownSize = (m_streamIndex < m_streamSizes.size()) ? m_streamSizes.at(m_streamIndex) : -1;
+        if (knownSize <= 0)
+            knownSize = streamTotal;
+        m_streamLastTotal = streamTotal;
+
+        // Fraction (0..1) of the current stream.
+        double fraction = -1;
+        if ((streamTotal > 0) && (downloaded >= 0))
+            fraction = static_cast<double>(downloaded) / static_cast<double>(streamTotal);
+        else if ((fragCount > 0) && (fragIndex >= 0))
+            fraction = static_cast<double>(fragIndex) / static_cast<double>(fragCount);
+
+        bool sizesKnown = !m_streamSizes.isEmpty();
+        for (const qint64 size : std::as_const(m_streamSizes))
+            sizesKnown = sizesKnown && (size > 0);
+
+        if (sizesKnown && (m_totalSize > 0) && (downloaded >= 0))
+        {
+            m_downloadedSize = std::min(m_doneBytes + downloaded, m_totalSize);
+            m_progress = static_cast<int>((m_downloadedSize * 100) / m_totalSize);
+        }
+        else if (fraction >= 0)
+        {
+            // Sizes unknown (live/fragmented streams): estimate from the stream fractions.
+            m_progress = static_cast<int>(((m_streamIndex + std::min(fraction, 1.0)) * 100.0) / m_streamCount);
+            if (downloaded >= 0)
+                m_downloadedSize = m_doneBytes + downloaded;
+            if (m_streamCount == 1)
+                m_totalSize = knownSize;
+        }
+
         m_downloadSpeed = (speed >= 0) ? speed : 0;
         m_eta = (eta >= 0) ? static_cast<int>(eta) : -1;
-        if ((total > 0) && (downloaded >= 0))
-            m_progress = static_cast<int>((downloaded * 100) / total);
 
-        if (status == u"finished")
+        // Only the last stream finishing means we are done and merging.
+        if ((status == u"finished") && (m_streamIndex >= (m_streamCount - 1)))
             setState(DownloadState::Moving);
         else
             setState(DownloadState::Downloading);

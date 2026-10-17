@@ -99,6 +99,15 @@ namespace Download
         QByteArray m_stdoutBuffer;
 
         bool m_fresh = false;
+
+        // yt-dlp fetches video and audio as separate streams, one after another,
+        // and reports progress per stream. These fields stitch them together.
+        QList<qint64> m_streamSizes;  // announced size of each stream, -1 if unknown
+        int m_streamCount = 1;
+        int m_streamIndex = 0;
+        qint64 m_doneBytes = 0;       // bytes of the streams already finished
+        QString m_currentFile;
+        qint64 m_streamLastTotal = -1;
         DownloadState m_state = DownloadState::Queued;
         int m_progress = 0;
         qint64 m_totalSize = -1;
