@@ -119,6 +119,7 @@
 #include "trackerlist/trackerlistwidget.h"
 #include "transferlistfilterswidget.h"
 #ifdef ENABLE_MEDIADL
+#include "downloads/alldownloadswidget.h"
 #include "downloads/mediadownloadswidget.h"
 #endif
 #include "transferlistmodel.h"
@@ -408,6 +409,15 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
         UIThemeManager::instance()->getIcon(u"download"_s, u"downloads"_s),
 #endif
         tr("yt-dlp"));
+
+    // Unified overview tab, placed first.
+    auto *allDownloadsWidget = new AllDownloadsWidget(this);
+    m_tabs->insertTab(0, allDownloadsWidget,
+#ifndef Q_OS_MACOS
+        UIThemeManager::instance()->getIcon(u"download"_s, u"folder-remote"_s),
+#endif
+        tr("All Downloads"));
+    m_tabs->setCurrentIndex(0);
 #endif
     // Filter types
     const QList<TransferListModel::Column> filterTypes = {
