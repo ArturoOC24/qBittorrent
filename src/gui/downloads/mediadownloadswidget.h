@@ -28,6 +28,7 @@ private:
     Download::MediaDownload *selectedDownload() const;
 
     void refreshDetails();
+    void removeSelected(bool deleteFiles);
 
     DownloadsView *m_view = nullptr;
     DownloadDetailsPanel *m_details = nullptr;

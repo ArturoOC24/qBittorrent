@@ -5,7 +5,16 @@
 #include <QSplitter>
 #include <QVBoxLayout>
 
+#include <QPointer>
+#include <QShortcut>
+
+#include "base/bittorrent/infohash.h"
+#include "base/bittorrent/session.h"
+#include "base/bittorrent/torrent.h"
+#include "base/downloads/mediadownload.h"
+#include "base/downloads/mediadownloadmanager.h"
 #include "alldownloadsmodel.h"
+#include "downloaddeletion.h"
 #include "downloaddetailspanel.h"
 #include "downloadprogressdelegate.h"
 #include "downloadsview.h"
@@ -22,6 +31,11 @@ AllDownloadsWidget::AllDownloadsWidget(QWidget *parent)
     m_view->setModel(m_model);
     m_view->setItemDelegate(new DownloadProgressDelegate(AllDownloadsModel::TR_PROGRESS, m_view));
     m_view->header()->resizeSection(AllDownloadsModel::TR_NAME, 360);
+
+    const auto *deleteHotkey = new QShortcut(QKeySequence(Qt::Key_Delete), m_view, nullptr, nullptr, Qt::WidgetShortcut);
+    connect(deleteHotkey, &QShortcut::activated, this, [this] { removeSelected(false); });
+    const auto *permDeleteHotkey = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Delete), m_view, nullptr, nullptr, Qt::WidgetShortcut);
+    connect(permDeleteHotkey, &QShortcut::activated, this, [this] { removeSelected(true); });
 
     m_details = new DownloadDetailsPanel(this);
     layout->addWidget(DownloadDetailsPanel::createSplitter(m_view, m_details, this), 1);
@@ -47,4 +61,44 @@ void AllDownloadsWidget::refreshDetails()
         m_details->showMedia(media, status);
     else
         m_details->clear();
+}
+
+void AllDownloadsWidget::removeSelected(const bool deleteFiles)
+{
+    QList<BitTorrent::TorrentID> torrentIds;
+    QList<QPointer<Download::MediaDownload>> media;
+    QString firstName;
+    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
+    {
+        if (const BitTorrent::Torrent *t = m_model->torrentForRow(idx.row()))
+        {
+            torrentIds.append(t->id());
+            if (firstName.isEmpty())
+                firstName = t->name();
+        }
+        else if (Download::MediaDownload *d = m_model->mediaForRow(idx.row()))
+        {
+            media.append(d);
+            if (firstName.isEmpty())
+                firstName = d->name();
+        }
+    }
+
+    confirmDownloadRemoval(this, static_cast<int>(torrentIds.size() + media.size()), firstName, deleteFiles
+        , [torrentIds, media](const bool withFiles)
+    {
+        auto *session = BitTorrent::Session::instance();
+        const auto option = withFiles ? BitTorrent::TorrentRemoveOption::RemoveContent : BitTorrent::TorrentRemoveOption::KeepContent;
+        for (const BitTorrent::TorrentID &id : torrentIds)
+            session->removeTorrent(id, option);
+
+        if (auto *manager = Download::MediaDownloadManager::instance())
+        {
+            for (const QPointer<Download::MediaDownload> &d : media)
+            {
+                if (d)
+                    manager->removeDownload(d, withFiles);
+            }
+        }
+    });
 }

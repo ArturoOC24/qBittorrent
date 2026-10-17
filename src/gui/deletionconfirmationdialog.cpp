@@ -81,6 +81,11 @@ DeletionConfirmationDialog::~DeletionConfirmationDialog()
     delete m_ui;
 }
 
+void DeletionConfirmationDialog::setMessage(const QString &text)
+{
+    m_ui->label->setText(text);
+}
+
 bool DeletionConfirmationDialog::isRemoveContentSelected() const
 {
     return m_ui->checkRemoveContent->isChecked();

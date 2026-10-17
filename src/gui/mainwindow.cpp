@@ -1688,7 +1688,7 @@ QWidget *MainWindow::currentTabWidget() const
 {
     if (isMinimized() || !isVisible())
         return nullptr;
-    if (m_tabs->currentIndex() == 0)
+    if (m_tabs->currentWidget() == m_transfersTab)
         return m_transferListWidget;
     return m_tabs->currentWidget();
 }

@@ -290,6 +290,7 @@ endif()
 if (MEDIADL)
     target_sources(qbt_gui PRIVATE
         downloads/alldownloadsmodel.h
+        downloads/downloaddeletion.h
         downloads/downloaddetailspanel.h
         downloads/downloadprogressdelegate.h
         downloads/downloadsview.h

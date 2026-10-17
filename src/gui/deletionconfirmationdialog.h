@@ -48,6 +48,7 @@ public:
     ~DeletionConfirmationDialog() override;
 
     bool isRemoveContentSelected() const;
+    void setMessage(const QString &text);
 
 private:
     Ui::DeletionConfirmationDialog *m_ui = nullptr;

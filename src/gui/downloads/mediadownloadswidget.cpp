@@ -5,13 +5,16 @@
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
+#include <QShortcut>
 #include <QSplitter>
 #include <QVBoxLayout>
 
 #include "base/downloads/mediadownload.h"
 #include "base/downloads/mediadownloadmanager.h"
 #include "base/utils/fs.h"
+#include "downloaddeletion.h"
 #include "downloaddetailspanel.h"
 #include "downloadprogressdelegate.h"
 #include "downloadsview.h"
@@ -67,6 +70,12 @@ MediaDownloadsWidget::MediaDownloadsWidget(QWidget *parent)
             Utils::Gui::openPath(d->contentPath());
     });
 
+    // Same keys as the torrent list: Delete removes, Shift+Delete removes with files.
+    const auto *deleteHotkey = new QShortcut(QKeySequence(Qt::Key_Delete), m_view, nullptr, nullptr, Qt::WidgetShortcut);
+    connect(deleteHotkey, &QShortcut::activated, this, [this] { removeSelected(false); });
+    const auto *permDeleteHotkey = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Delete), m_view, nullptr, nullptr, Qt::WidgetShortcut);
+    connect(permDeleteHotkey, &QShortcut::activated, this, [this] { removeSelected(true); });
+
     m_details = new DownloadDetailsPanel(this);
     layout->addWidget(DownloadDetailsPanel::createSplitter(m_view, m_details, this), 1);
 
@@ -118,6 +127,35 @@ Download::MediaDownload *MediaDownloadsWidget::selectedDownload() const
     return m_model->downloadForRow(selected.first().row());
 }
 
+void MediaDownloadsWidget::removeSelected(const bool deleteFiles)
+{
+    auto *manager = Download::MediaDownloadManager::instance();
+    if (!manager)
+        return;
+
+    QList<QPointer<Download::MediaDownload>> selected;
+    QString firstName;
+    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
+    {
+        if (Download::MediaDownload *d = m_model->downloadForRow(idx.row()))
+        {
+            selected.append(d);
+            if (firstName.isEmpty())
+                firstName = d->name();
+        }
+    }
+
+    confirmDownloadRemoval(this, static_cast<int>(selected.size()), firstName, deleteFiles
+        , [manager, selected](const bool withFiles)
+    {
+        for (const QPointer<Download::MediaDownload> &d : selected)
+        {
+            if (d)
+                manager->removeDownload(d, withFiles);
+        }
+    });
+}
+
 void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
 {
     auto *manager = Download::MediaDownloadManager::instance();
@@ -160,35 +198,8 @@ void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
         });
 
         menu->addSeparator();
-        menu->addAction(UIThemeManager::instance()->getIcon(u"list-remove"_s), tr("Remove")
-            , this, [this, manager]
-        {
-            const QModelIndexList selected = m_view->selectionModel()->selectedRows();
-            QList<Download::MediaDownload *> toRemove;
-            for (const QModelIndex &idx : selected)
-            {
-                if (Download::MediaDownload *d = m_model->downloadForRow(idx.row()))
-                    toRemove.append(d);
-            }
-            for (Download::MediaDownload *d : toRemove)
-                manager->removeDownload(d);
-        });
-        menu->addAction(UIThemeManager::instance()->getIcon(u"edit-clear"_s), tr("Remove and delete files")
-            , this, [this, manager]
-        {
-            const QModelIndexList selected = m_view->selectionModel()->selectedRows();
-            QList<Download::MediaDownload *> toRemove;
-            for (const QModelIndex &idx : selected)
-            {
-                if (Download::MediaDownload *d = m_model->downloadForRow(idx.row()))
-                    toRemove.append(d);
-            }
-            if (QMessageBox::question(this, tr("Delete files"), tr("Remove the selected downloads and delete their files from disk?"))
-                    != QMessageBox::Yes)
-                return;
-            for (Download::MediaDownload *d : toRemove)
-                manager->removeDownload(d, true);
-        });
+        menu->addAction(UIThemeManager::instance()->getIcon(u"list-remove"_s), tr("&Remove")
+            , this, [this] { removeSelected(false); });
     }
 
     menu->popup(m_view->viewport()->mapToGlobal(pos));
