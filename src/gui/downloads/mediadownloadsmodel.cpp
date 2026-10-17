@@ -38,6 +38,7 @@ MediaDownloadsModel::MediaDownloadsModel(QObject *parent)
     connect(m_manager, &Download::MediaDownloadManager::downloadAdded, this, &MediaDownloadsModel::onDownloadAdded);
     connect(m_manager, &Download::MediaDownloadManager::downloadAboutToBeRemoved, this, &MediaDownloadsModel::onDownloadAboutToBeRemoved);
     connect(m_manager, &Download::MediaDownloadManager::downloadUpdated, this, &MediaDownloadsModel::onDownloadUpdated);
+    connect(m_manager, &Download::MediaDownloadManager::queueChanged, this, &MediaDownloadsModel::onQueueChanged);
 }
 
 int MediaDownloadsModel::rowCount(const QModelIndex &parent) const
@@ -71,6 +72,8 @@ QVariant MediaDownloadsModel::data(const QModelIndex &index, const int role) con
         return DownloadVisuals::color(static_cast<DownloadVisuals::State>(d->state()));
     if ((role == Qt::DecorationRole) && (index.column() == TR_NAME))
         return DownloadVisuals::icon(static_cast<DownloadVisuals::State>(d->state()));
+    if ((role == Qt::TextAlignmentRole) && (index.column() == TR_QUEUE_POSITION))
+        return QVariant(Qt::AlignRight | Qt::AlignVCenter);
     if ((role != Qt::DisplayRole) && (role != Qt::ToolTipRole))
         return {};
 
@@ -78,6 +81,12 @@ QVariant MediaDownloadsModel::data(const QModelIndex &index, const int role) con
     const QLocale locale;
     switch (index.column())
     {
+    case TR_QUEUE_POSITION:
+        {
+            // Like the transfer list: position in the queue, "*" once done.
+            const int position = m_manager ? m_manager->queuePosition(d) : 0;
+            return (position > 0) ? QString::number(position) : u"*"_s;
+        }
     case TR_NAME:
         return d->name();
     case TR_STATUS:
@@ -133,6 +142,7 @@ QVariant MediaDownloadsModel::headerData(const int section, const Qt::Orientatio
 
     switch (section)
     {
+    case TR_QUEUE_POSITION: return u"#"_s;
     case TR_NAME: return tr("Name");
     case TR_SIZE: return tr("Size");
     case TR_PROGRESS: return tr("Progress");
@@ -179,4 +189,14 @@ void MediaDownloadsModel::onDownloadUpdated(Download::MediaDownload *download)
     if (row < 0)
         return;
     emit dataChanged(index(row, 0), index(row, NB_COLUMNS - 1));
+    // A download finishing shifts the queue numbers of the others.
+    if (m_rows.size() > 1)
+        emit dataChanged(index(0, TR_QUEUE_POSITION), index(m_rows.size() - 1, TR_QUEUE_POSITION));
+}
+
+void MediaDownloadsModel::onQueueChanged()
+{
+    beginResetModel();
+    m_rows = m_manager->downloads();
+    endResetModel();
 }

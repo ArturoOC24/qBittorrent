@@ -345,7 +345,76 @@ void Download::MediaDownloadManager::setOptions(const MediaDownloadOptions &opti
 {
     m_options = options;
     saveOptions();
+    emit optionsChanged();
     startNextQueued(); // the limit may have been raised
+}
+
+bool Download::MediaDownloadManager::isQueueingEnabled() const
+{
+    return m_options.maxActiveDownloads > 0;
+}
+
+int Download::MediaDownloadManager::queuePosition(const MediaDownload *download) const
+{
+    if (download->state() == DownloadState::Completed)
+        return 0;
+
+    int position = 0;
+    for (const MediaDownload *d : m_downloads)
+    {
+        if (d->state() == DownloadState::Completed)
+            continue;
+        ++position;
+        if (d == download)
+            return position;
+    }
+    return 0;
+}
+
+void Download::MediaDownloadManager::moveInQueue(const QList<MediaDownload *> &downloads, const QueueMove move)
+{
+    if (downloads.isEmpty())
+        return;
+
+    // Keep the moved downloads in their current relative order.
+    QList<MediaDownload *> moved;
+    for (MediaDownload *d : asConst(m_downloads))
+    {
+        if (downloads.contains(d))
+            moved.append(d);
+    }
+
+    switch (move)
+    {
+    case QueueMove::Top:
+    case QueueMove::Bottom:
+        for (MediaDownload *d : asConst(moved))
+            m_downloads.removeOne(d);
+        if (move == QueueMove::Top)
+            m_downloads = moved + m_downloads;
+        else
+            m_downloads += moved;
+        break;
+    case QueueMove::Up:
+        for (MediaDownload *d : asConst(moved))
+        {
+            const qsizetype i = m_downloads.indexOf(d);
+            if ((i > 0) && !moved.contains(m_downloads.at(i - 1)))
+                m_downloads.swapItemsAt(i, i - 1);
+        }
+        break;
+    case QueueMove::Down:
+        for (qsizetype k = moved.size() - 1; k >= 0; --k)
+        {
+            const qsizetype i = m_downloads.indexOf(moved.at(k));
+            if ((i < (m_downloads.size() - 1)) && !moved.contains(m_downloads.at(i + 1)))
+                m_downloads.swapItemsAt(i, i + 1);
+        }
+        break;
+    }
+
+    store();
+    emit queueChanged();
 }
 
 QString Download::MediaDownloadManager::outputTemplate() const

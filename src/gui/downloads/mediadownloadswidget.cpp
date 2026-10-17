@@ -47,11 +47,25 @@ MediaDownloadsWidget::MediaDownloadsWidget(QWidget *parent)
     m_view->setModel(m_model);
     m_view->setItemDelegate(new DownloadProgressDelegate(MediaDownloadsModel::TR_PROGRESS, m_view));
     m_view->header()->resizeSection(MediaDownloadsModel::TR_NAME, 360);
-    m_view->setupColumns(u"GUI/MediaDownloads/HeaderState"_s
+    m_view->setupColumns(u"GUI/MediaDownloads/HeaderStateV2"_s
         , {MediaDownloadsModel::TR_DOWNLOADED, MediaDownloadsModel::TR_REMAINING, MediaDownloadsModel::TR_COMPLETION_DATE
             , MediaDownloadsModel::TR_DOWNLOAD_PATH, MediaDownloadsModel::TR_UPLOADER, MediaDownloadsModel::TR_DURATION
             , MediaDownloadsModel::TR_FORMAT, MediaDownloadsModel::TR_CONTAINER, MediaDownloadsModel::TR_URL});
     m_view->header()->setSectionResizeMode(MediaDownloadsModel::TR_NAME, QHeaderView::Interactive);
+
+    // The "#" queue column exists only while a simultaneous limit is set,
+    // like the transfer list with the torrent queue disabled.
+    const auto updateQueueColumn = [this]
+    {
+        const auto *manager = Download::MediaDownloadManager::instance();
+        const bool queueing = manager && manager->isQueueingEnabled();
+        m_view->setColumnHidden(MediaDownloadsModel::TR_QUEUE_POSITION, !queueing);
+        if (queueing && (m_view->columnWidth(MediaDownloadsModel::TR_QUEUE_POSITION) <= 5))
+            m_view->setColumnWidth(MediaDownloadsModel::TR_QUEUE_POSITION, 36);
+    };
+    updateQueueColumn();
+    if (const auto *manager = Download::MediaDownloadManager::instance())
+        connect(manager, &Download::MediaDownloadManager::optionsChanged, this, updateQueueColumn);
 
     connect(m_view, &QWidget::customContextMenuRequested, this, &MediaDownloadsWidget::showContextMenu);
     connect(m_view, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex &index)
@@ -304,4 +318,34 @@ void MediaDownloadsWidget::openSelectedFolder()
         if (const Download::MediaDownload *d = m_model->downloadForRow(idx.row()))
             Utils::Gui::openPath(d->contentPath().isEmpty() ? d->savePath() : d->contentPath());
     }
+}
+
+void MediaDownloadsWidget::moveSelected(const int move)
+{
+    auto *manager = Download::MediaDownloadManager::instance();
+    if (!manager)
+        return;
+
+    QList<Download::MediaDownload *> selected;
+    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
+    {
+        if (Download::MediaDownload *d = m_model->downloadForRow(idx.row()))
+            selected.append(d);
+    }
+    if (selected.isEmpty())
+        return;
+
+    manager->moveInQueue(selected, static_cast<Download::MediaDownloadManager::QueueMove>(move));
+
+    // The model was reset: select the moved downloads again.
+    QItemSelection selection;
+    for (const Download::MediaDownload *d : std::as_const(selected))
+    {
+        const int row = m_model->rowForDownload(d);
+        if (row >= 0)
+            selection.select(m_model->index(row, 0), m_model->index(row, MediaDownloadsModel::NB_COLUMNS - 1));
+    }
+    m_view->selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect);
+    if (!selection.isEmpty())
+        m_view->setCurrentIndex(selection.first().topLeft());
 }

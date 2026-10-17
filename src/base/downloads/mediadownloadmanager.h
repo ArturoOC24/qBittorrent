@@ -66,6 +66,14 @@ namespace Download
             , const QJsonObject &info, const QJsonArray &formats);
         void removeDownload(MediaDownload *download, bool deleteFiles = false);
 
+        // Download queue (list order), like the torrent queue: unfinished
+        // downloads start in this order when a simultaneous limit is set.
+        enum class QueueMove { Top, Up, Down, Bottom };
+        void moveInQueue(const QList<MediaDownload *> &downloads, QueueMove move);
+        // 1-based position among unfinished downloads; 0 when completed.
+        int queuePosition(const MediaDownload *download) const;
+        bool isQueueingEnabled() const;
+
         // yt-dlp executable. Empty / relative "yt-dlp" is resolved via PATH.
         Path enginePath() const;
         void setEnginePath(const Path &path);
@@ -102,6 +110,8 @@ namespace Download
         void downloadAdded(MediaDownload *download);
         void downloadAboutToBeRemoved(MediaDownload *download);
         void downloadUpdated(MediaDownload *download);
+        void queueChanged();
+        void optionsChanged();
 
     private:
         MediaDownloadManager();

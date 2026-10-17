@@ -26,6 +26,8 @@ public:
     void startSelected();
     void stopSelected();
     void openSelectedFolder();
+    // Moves the selection in the download queue (MediaDownloadManager::QueueMove).
+    void moveSelected(int move);
 
     // The details panel is owned by the main window and shared between tabs.
     void setDetailsPanel(DownloadDetailsPanel *panel);

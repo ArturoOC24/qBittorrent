@@ -18,6 +18,7 @@ public:
     enum Column
     {
         // Same order and names as the transfer list where they apply.
+        TR_QUEUE_POSITION,
         TR_NAME,
         TR_SIZE,
         TR_PROGRESS,
@@ -56,6 +57,7 @@ private:
     void onDownloadAdded(Download::MediaDownload *download);
     void onDownloadAboutToBeRemoved(Download::MediaDownload *download);
     void onDownloadUpdated(Download::MediaDownload *download);
+    void onQueueChanged();
 
     Download::MediaDownloadManager *m_manager = nullptr;
     QList<Download::MediaDownload *> m_rows;

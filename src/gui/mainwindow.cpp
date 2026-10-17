@@ -544,6 +544,16 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
             , [](MediaDownloadsWidget *w) { w->removeSelected(false); }
             , [](AllDownloadsWidget *w) { w->removeSelected(false); });
     });
+    // Queue buttons: the transfer list ignores them when it is not showing.
+    const auto moveMedia = [this](const Download::MediaDownloadManager::QueueMove move)
+    {
+        if (m_tabs->currentWidget() == m_mediaDownloadsWidget)
+            m_mediaDownloadsWidget->moveSelected(static_cast<int>(move));
+    };
+    connect(m_ui->actionTopQueuePos, &QAction::triggered, this, [moveMedia] { moveMedia(Download::MediaDownloadManager::QueueMove::Top); });
+    connect(m_ui->actionIncreaseQueuePos, &QAction::triggered, this, [moveMedia] { moveMedia(Download::MediaDownloadManager::QueueMove::Up); });
+    connect(m_ui->actionDecreaseQueuePos, &QAction::triggered, this, [moveMedia] { moveMedia(Download::MediaDownloadManager::QueueMove::Down); });
+    connect(m_ui->actionBottomQueuePos, &QAction::triggered, this, [moveMedia] { moveMedia(Download::MediaDownloadManager::QueueMove::Bottom); });
 #else
     connect(m_ui->actionStart, &QAction::triggered, m_transferListWidget, &TransferListWidget::startSelectedTorrents);
     connect(m_ui->actionStop, &QAction::triggered, m_transferListWidget, &TransferListWidget::stopSelectedTorrents);
