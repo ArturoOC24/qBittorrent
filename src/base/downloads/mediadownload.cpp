@@ -61,6 +61,8 @@ QJsonObject Download::MediaDownloadParams::toJson() const
         {u"format"_s, format},
         {u"contentPath"_s, contentPath.toString()},
         {u"finalFile"_s, finalFile.toString()},
+        {u"addedOn"_s, addedOn.toString(Qt::ISODate)},
+        {u"completedOn"_s, completedOn.toString(Qt::ISODate)},
         {u"info"_s, info},
         {u"requestedFormats"_s, requestedFormats},
         {u"availableFormats"_s, availableFormats}
@@ -79,6 +81,8 @@ Download::MediaDownloadParams Download::MediaDownloadParams::fromJson(const QJso
     params.format = obj.value(u"format"_s).toString();
     params.contentPath = Path(obj.value(u"contentPath"_s).toString());
     params.finalFile = Path(obj.value(u"finalFile"_s).toString());
+    params.addedOn = QDateTime::fromString(obj.value(u"addedOn"_s).toString(), Qt::ISODate);
+    params.completedOn = QDateTime::fromString(obj.value(u"completedOn"_s).toString(), Qt::ISODate);
     params.info = obj.value(u"info"_s).toObject();
     params.requestedFormats = obj.value(u"requestedFormats"_s).toArray();
     params.availableFormats = obj.value(u"availableFormats"_s).toArray();
@@ -89,10 +93,11 @@ Download::MediaDownload::MediaDownload(MediaDownloadParams params, Path enginePa
     : QObject(parent)
     , m_params {std::move(params)}
     , m_enginePath {std::move(enginePath)}
-    , m_addedTime {QDateTime::currentDateTime()}
 {
     if (m_params.name.isEmpty())
         m_params.name = m_params.url;
+    if (!m_params.addedOn.isValid())
+        m_params.addedOn = QDateTime::currentDateTime();
 }
 
 Download::MediaDownload::~MediaDownload()
@@ -121,7 +126,8 @@ Path Download::MediaDownload::finalFile() const { return m_params.finalFile; }
 QJsonObject Download::MediaDownload::info() const { return m_params.info; }
 QJsonArray Download::MediaDownload::requestedFormats() const { return m_params.requestedFormats; }
 QJsonArray Download::MediaDownload::availableFormats() const { return m_params.availableFormats; }
-QDateTime Download::MediaDownload::addedTime() const { return m_addedTime; }
+QDateTime Download::MediaDownload::addedTime() const { return m_params.addedOn; }
+QDateTime Download::MediaDownload::completedTime() const { return m_params.completedOn; }
 Download::MediaDownloadParams Download::MediaDownload::params() const { return m_params; }
 
 bool Download::MediaDownload::isFinished() const
@@ -626,6 +632,8 @@ void Download::MediaDownload::onProcessFinished(const int exitCode)
             m_downloadedSize = m_totalSize;
         m_downloadSpeed = 0;
         m_eta = 0;
+        m_params.completedOn = QDateTime::currentDateTime();
+        m_errorMessage.clear();
         setState(DownloadState::Completed);
     }
     else

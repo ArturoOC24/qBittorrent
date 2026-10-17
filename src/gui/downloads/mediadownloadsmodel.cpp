@@ -2,6 +2,9 @@
 
 #include "base/downloads/mediadownload.h"
 #include "base/downloads/mediadownloadmanager.h"
+#include <QJsonObject>
+#include <QLocale>
+
 #include "base/utils/misc.h"
 #include "downloadvisuals.h"
 
@@ -71,6 +74,8 @@ QVariant MediaDownloadsModel::data(const QModelIndex &index, const int role) con
     if ((role != Qt::DisplayRole) && (role != Qt::ToolTipRole))
         return {};
 
+    const QJsonObject info = d->info();
+    const QLocale locale;
     switch (index.column())
     {
     case TR_NAME:
@@ -87,8 +92,35 @@ QVariant MediaDownloadsModel::data(const QModelIndex &index, const int role) con
         return (d->downloadSpeed() > 0) ? Utils::Misc::friendlyUnit(d->downloadSpeed(), true) : u""_s;
     case TR_ETA:
         return (d->eta() > 0) ? Utils::Misc::userFriendlyDuration(d->eta()) : u""_s;
+    case TR_DOWNLOADED:
+        return (d->downloadedSize() > 0) ? Utils::Misc::friendlyUnit(d->downloadedSize()) : u""_s;
+    case TR_REMAINING:
+        return (d->totalSize() > 0) ? Utils::Misc::friendlyUnit(std::max<qint64>(0, d->totalSize() - d->downloadedSize())) : u""_s;
+    case TR_ADD_DATE:
+        return d->addedTime().isValid() ? locale.toString(d->addedTime(), QLocale::ShortFormat) : QString();
+    case TR_COMPLETION_DATE:
+        return d->completedTime().isValid() ? locale.toString(d->completedTime(), QLocale::ShortFormat) : QString();
     case TR_SAVE_PATH:
         return d->savePath().toString();
+    case TR_DOWNLOAD_PATH:
+        return d->params().tempPath.toString();
+    case TR_SITE:
+        return info.value(u"extractor_key"_s).toString();
+    case TR_UPLOADER:
+        return info.value(u"uploader"_s).toString(info.value(u"channel"_s).toString());
+    case TR_DURATION:
+        {
+            const qint64 duration = info.value(u"duration"_s).toVariant().toLongLong();
+            return (duration > 0) ? Utils::Misc::userFriendlyDuration(duration) : QString();
+        }
+    case TR_RESOLUTION:
+        return info.value(u"resolution"_s).toString();
+    case TR_FORMAT:
+        return info.value(u"format"_s).toString();
+    case TR_CONTAINER:
+        return info.value(u"ext"_s).toString();
+    case TR_URL:
+        return d->url();
     default:
         return {};
     }
@@ -102,12 +134,24 @@ QVariant MediaDownloadsModel::headerData(const int section, const Qt::Orientatio
     switch (section)
     {
     case TR_NAME: return tr("Name");
-    case TR_STATUS: return tr("Status");
     case TR_SIZE: return tr("Size");
     case TR_PROGRESS: return tr("Progress");
-    case TR_SPEED: return tr("Speed");
+    case TR_STATUS: return tr("Status");
+    case TR_SPEED: return tr("Down Speed");
     case TR_ETA: return tr("ETA");
-    case TR_SAVE_PATH: return tr("Save path");
+    case TR_DOWNLOADED: return tr("Downloaded");
+    case TR_REMAINING: return tr("Remaining");
+    case TR_ADD_DATE: return tr("Added On");
+    case TR_COMPLETION_DATE: return tr("Completed On");
+    case TR_SAVE_PATH: return tr("Save Path");
+    case TR_DOWNLOAD_PATH: return tr("Incomplete Save Path");
+    case TR_SITE: return tr("Site");
+    case TR_UPLOADER: return tr("Uploader");
+    case TR_DURATION: return tr("Duration");
+    case TR_RESOLUTION: return tr("Resolution");
+    case TR_FORMAT: return tr("Format");
+    case TR_CONTAINER: return tr("Container");
+    case TR_URL: return tr("Link");
     default: return {};
     }
 }

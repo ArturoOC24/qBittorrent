@@ -17,13 +17,27 @@ class MediaDownloadsModel final : public QAbstractListModel
 public:
     enum Column
     {
+        // Same order and names as the transfer list where they apply.
         TR_NAME,
-        TR_STATUS,
         TR_SIZE,
         TR_PROGRESS,
+        TR_STATUS,
         TR_SPEED,
         TR_ETA,
+        TR_DOWNLOADED,
+        TR_REMAINING,
+        TR_ADD_DATE,
+        TR_COMPLETION_DATE,
         TR_SAVE_PATH,
+        TR_DOWNLOAD_PATH,
+        // yt-dlp specific
+        TR_SITE,
+        TR_UPLOADER,
+        TR_DURATION,
+        TR_RESOLUTION,
+        TR_FORMAT,
+        TR_CONTAINER,
+        TR_URL,
 
         NB_COLUMNS
     };

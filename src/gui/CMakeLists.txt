@@ -305,6 +305,7 @@ if (MEDIADL)
         downloads/cookiecapturedialog.cpp
         downloads/downloaddetailspanel.cpp
         downloads/downloadprogressdelegate.cpp
+        downloads/downloadsview.cpp
         downloads/alldownloadswidget.cpp
         downloads/mediaadddialog.cpp
         downloads/mediadownloadoptionspage.cpp

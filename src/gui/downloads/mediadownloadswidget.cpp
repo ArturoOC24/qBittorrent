@@ -47,6 +47,10 @@ MediaDownloadsWidget::MediaDownloadsWidget(QWidget *parent)
     m_view->setModel(m_model);
     m_view->setItemDelegate(new DownloadProgressDelegate(MediaDownloadsModel::TR_PROGRESS, m_view));
     m_view->header()->resizeSection(MediaDownloadsModel::TR_NAME, 360);
+    m_view->setupColumns(u"GUI/MediaDownloads/HeaderState"_s
+        , {MediaDownloadsModel::TR_DOWNLOADED, MediaDownloadsModel::TR_REMAINING, MediaDownloadsModel::TR_COMPLETION_DATE
+            , MediaDownloadsModel::TR_DOWNLOAD_PATH, MediaDownloadsModel::TR_UPLOADER, MediaDownloadsModel::TR_DURATION
+            , MediaDownloadsModel::TR_FORMAT, MediaDownloadsModel::TR_CONTAINER, MediaDownloadsModel::TR_URL});
     m_view->header()->setSectionResizeMode(MediaDownloadsModel::TR_NAME, QHeaderView::Interactive);
 
     connect(m_view, &QWidget::customContextMenuRequested, this, &MediaDownloadsWidget::showContextMenu);

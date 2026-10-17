@@ -368,7 +368,7 @@ void DownloadDetailsPanel::showMedia(const Download::MediaDownload *d, const QSt
     details.append({tr("Link"), d->url()});
     details.append({tr("Save path"), d->savePath().toString()});
     appendIfSet(details, tr("File"), d->finalFile().toString());
-    if (!d->errorMessage().isEmpty())
+    if ((d->state() == Download::DownloadState::Errored) && !d->errorMessage().isEmpty())
         details.append({tr("Error"), d->errorMessage()});
 
     showFields(transfer, details, format);

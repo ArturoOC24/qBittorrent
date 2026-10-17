@@ -45,6 +45,8 @@ namespace Download
         QString format;       // yt-dlp format selector; empty = engine default
         Path contentPath;     // per-download folder holding the produced files (known once started)
         Path finalFile;       // the file yt-dlp produced, once done
+        QDateTime addedOn;
+        QDateTime completedOn;
         // What yt-dlp reported about the media: metadata and the chosen format
         // (info), the formats actually downloaded and every format offered.
         QJsonObject info;
@@ -82,6 +84,7 @@ namespace Download
         QJsonArray requestedFormats() const;
         QJsonArray availableFormats() const;
         QDateTime addedTime() const;
+        QDateTime completedTime() const;
         MediaDownloadParams params() const;
 
         bool isFinished() const;         // completed, stopped or errored
@@ -137,6 +140,5 @@ namespace Download
         qint64 m_downloadSpeed = 0;
         int m_eta = -1;
         QString m_errorMessage;
-        QDateTime m_addedTime;
     };
 }

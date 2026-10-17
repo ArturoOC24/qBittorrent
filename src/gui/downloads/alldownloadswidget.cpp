@@ -39,6 +39,7 @@ AllDownloadsWidget::AllDownloadsWidget(QWidget *parent)
     m_view->setModel(m_model);
     m_view->setItemDelegate(new DownloadProgressDelegate(AllDownloadsModel::TR_PROGRESS, m_view));
     m_view->header()->resizeSection(AllDownloadsModel::TR_NAME, 360);
+    m_view->setupColumns(u"GUI/AllDownloads/HeaderState"_s, {});
 
     const auto *deleteHotkey = new QShortcut(QKeySequence(Qt::Key_Delete), m_view, nullptr, nullptr, Qt::WidgetShortcut);
     connect(deleteHotkey, &QShortcut::activated, this, [this] { removeSelected(false); });
