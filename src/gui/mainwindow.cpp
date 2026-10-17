@@ -43,6 +43,9 @@
 #include <QDebug>
 #include <QDesktopServices>
 #include <QFileDialog>
+#include <QRegularExpression>
+#include <QFileInfo>
+#include <QFile>
 #include <QFileSystemWatcher>
 #include <QLabel>
 #include <QMenu>
@@ -2071,19 +2074,85 @@ bool MainWindow::event(QEvent *e)
 
 // Display a dialog to allow user to add
 // torrents to download list
+namespace
+{
+    // Links found in a .txt/.csv list: one per line, or in any CSV cell.
+    // Magnet links, http(s)/ftp URLs and bare info-hashes are recognized.
+    QStringList readLinkList(const QString &filePath)
+    {
+        QFile file {filePath};
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+            return {};
+
+        static const QRegularExpression linkRegex {
+            u"(magnet:\\?[^\\s,;\"'<>]+|(?:https?|ftp)://[^\\s,;\"'<>]+|\\b[0-9A-Fa-f]{40}\\b|\\b[0-9A-Fa-f]{64}\\b)"_s};
+
+        QStringList links;
+        const QString text = QString::fromUtf8(file.readAll());
+        for (const QString &rawLine : text.split(u'\n'))
+        {
+            const QString line = rawLine.trimmed();
+            if (line.isEmpty() || line.startsWith(u'#'))
+                continue;
+            QRegularExpressionMatchIterator it = linkRegex.globalMatch(line);
+            while (it.hasNext())
+            {
+                const QString link = it.next().captured(1);
+                if (!links.contains(link))
+                    links.append(link);
+            }
+        }
+        return links;
+    }
+}
+
 void MainWindow::on_actionOpen_triggered()
 {
     Preferences *const pref = Preferences::instance();
     // Open File Open Dialog
     // Note: it is possible to select more than one file
-    const QStringList pathsList = QFileDialog::getOpenFileNames(this, tr("Open Torrent Files")
-            , pref->getMainLastDir().data(),  tr("Torrent Files") + u" (*" + TORRENT_FILE_EXTENSION + u')');
+    const QString torrentFilter = tr("Torrent Files") + u" (*" + TORRENT_FILE_EXTENSION + u')';
+    const QString listFilter = tr("Link lists") + u" (*.txt *.csv)";
+    const QString allSupported = tr("All supported files") + u" (*" + TORRENT_FILE_EXTENSION + u" *.txt *.csv)";
+    const QStringList pathsList = QFileDialog::getOpenFileNames(this, tr("Open Files")
+            , pref->getMainLastDir().data(), (QStringList {allSupported, torrentFilter, listFilter}).join(u";;"));
 
     if (pathsList.isEmpty())
         return;
 
+    QStringList links;
     for (const QString &file : pathsList)
-        app()->addTorrentManager()->addTorrent(file);
+    {
+        const QString suffix = QFileInfo(file).suffix().toLower();
+        if ((suffix == u"txt") || (suffix == u"csv"))
+        {
+            for (const QString &link : readLinkList(file))
+            {
+                if (!links.contains(link))
+                    links.append(link);
+            }
+        }
+        else
+        {
+            app()->addTorrentManager()->addTorrent(file);
+        }
+    }
+
+    if (!links.isEmpty())
+    {
+        const auto answer = QMessageBox::question(this, tr("Add links")
+            , tr("Add %n link(s) from the selected list(s)?", nullptr, static_cast<int>(links.size())));
+        if (answer == QMessageBox::Yes)
+            addLinks(links, false);
+    }
+    else if (std::ranges::all_of(pathsList, [](const QString &file)
+        {
+            const QString suffix = QFileInfo(file).suffix().toLower();
+            return (suffix == u"txt") || (suffix == u"csv");
+        }))
+    {
+        QMessageBox::information(this, tr("Add links"), tr("No links were found in the selected file(s)."));
+    }
 
     // Save last dir to remember it
     const Path topDir {pathsList.at(0)};
@@ -2292,6 +2361,11 @@ namespace
 
 void MainWindow::downloadFromURLList(const QStringList &urlList)
 {
+    addLinks(urlList, true);
+}
+
+void MainWindow::addLinks(const QStringList &urlList, const bool interactive)
+{
     for (const QString &url : urlList)
     {
 #ifdef ENABLE_MEDIADL
@@ -2300,7 +2374,7 @@ void MainWindow::downloadFromURLList(const QStringList &urlList)
         {
             if (mediaManager->isEngineAvailable())
             {
-                if (mediaManager->options().showAddDialog)
+                if (interactive && mediaManager->options().showAddDialog)
                 {
                     auto *dialog = new MediaAddDialog(url, this);
                     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -2313,6 +2387,8 @@ void MainWindow::downloadFromURLList(const QStringList &urlList)
                 continue;
             }
 
+            if (!interactive)
+                continue;
             const auto answer = QMessageBox::question(this, tr("yt-dlp not found")
                 , tr("This link looks like a media page, but yt-dlp was not found. Try to download it as a torrent instead?"));
             if (answer != QMessageBox::Yes)

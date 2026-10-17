@@ -158,6 +158,9 @@ private slots:
 #endif
 
     void downloadFromURLList(const QStringList &urlList);
+    // Routes links to torrents or media downloads. With `interactive` false
+    // (links from a list file) media links skip the per-link add dialog.
+    void addLinks(const QStringList &urlList, bool interactive);
     void updateAltSpeedsBtn(bool alternative);
     void updateNbTorrents();
     void handleRSSUnreadCountUpdated(int count);

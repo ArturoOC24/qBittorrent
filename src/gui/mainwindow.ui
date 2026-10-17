@@ -190,7 +190,7 @@
   <widget class="QStatusBar" name="statusBar"/>
   <action name="actionOpen">
    <property name="text">
-    <string>&amp;Add Torrent File...</string>
+    <string>&amp;Add File...</string>
    </property>
    <property name="iconText">
     <string>Open</string>
