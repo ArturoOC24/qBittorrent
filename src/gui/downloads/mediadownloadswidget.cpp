@@ -204,3 +204,36 @@ void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
 
     menu->popup(m_view->viewport()->mapToGlobal(pos));
 }
+
+void MediaDownloadsWidget::startSelected()
+{
+    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
+    {
+        if (Download::MediaDownload *d = m_model->downloadForRow(idx.row()))
+        {
+            if (d->state() == Download::DownloadState::Stopped || d->state() == Download::DownloadState::Errored)
+                d->start();
+        }
+    }
+}
+
+void MediaDownloadsWidget::stopSelected()
+{
+    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
+    {
+        if (Download::MediaDownload *d = m_model->downloadForRow(idx.row()))
+        {
+            if (!d->isFinished())
+                d->stop();
+        }
+    }
+}
+
+void MediaDownloadsWidget::openSelectedFolder()
+{
+    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
+    {
+        if (const Download::MediaDownload *d = m_model->downloadForRow(idx.row()))
+            Utils::Gui::openPath(d->contentPath().isEmpty() ? d->savePath() : d->contentPath());
+    }
+}

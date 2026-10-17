@@ -61,6 +61,7 @@ class SpeedGraphWidget;
 class StatsDialog;
 class StatusBar;
 class TorrentCreatorDialog;
+class AllDownloadsWidget;
 class MediaDownloadsWidget;
 class TransferListFiltersWidget;
 class TransferListWidget;
@@ -279,6 +280,7 @@ private:
     PropertiesWidget *m_propertiesWidget = nullptr;
 #ifdef ENABLE_MEDIADL
     MediaDownloadsWidget *m_mediaDownloadsWidget = nullptr;
+    AllDownloadsWidget *m_allDownloadsWidget = nullptr;
 #endif
     bool m_displaySpeedInTitle = false;
     bool m_forceExit = false;

@@ -14,7 +14,9 @@
 #include "base/downloads/mediadownload.h"
 #include "base/downloads/mediadownloadmanager.h"
 #include "alldownloadsmodel.h"
+#include "base/path.h"
 #include "downloaddeletion.h"
+#include "gui/utils.h"
 #include "downloaddetailspanel.h"
 #include "downloadprogressdelegate.h"
 #include "downloadsview.h"
@@ -101,4 +103,43 @@ void AllDownloadsWidget::removeSelected(const bool deleteFiles)
             }
         }
     });
+}
+
+void AllDownloadsWidget::startSelected()
+{
+    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
+    {
+        if (BitTorrent::Torrent *t = m_model->torrentForRow(idx.row()))
+            t->start();
+        else if (Download::MediaDownload *d = m_model->mediaForRow(idx.row()))
+        {
+            if (d->state() == Download::DownloadState::Stopped || d->state() == Download::DownloadState::Errored)
+                d->start();
+        }
+    }
+}
+
+void AllDownloadsWidget::stopSelected()
+{
+    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
+    {
+        if (BitTorrent::Torrent *t = m_model->torrentForRow(idx.row()))
+            t->stop();
+        else if (Download::MediaDownload *d = m_model->mediaForRow(idx.row()))
+        {
+            if (!d->isFinished())
+                d->stop();
+        }
+    }
+}
+
+void AllDownloadsWidget::openSelectedFolder()
+{
+    for (const QModelIndex &idx : m_view->selectionModel()->selectedRows())
+    {
+        if (const BitTorrent::Torrent *t = m_model->torrentForRow(idx.row()))
+            Utils::Gui::openPath(t->savePath());
+        else if (const Download::MediaDownload *d = m_model->mediaForRow(idx.row()))
+            Utils::Gui::openPath(d->contentPath().isEmpty() ? d->savePath() : d->contentPath());
+    }
 }

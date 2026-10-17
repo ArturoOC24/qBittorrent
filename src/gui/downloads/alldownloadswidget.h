@@ -16,9 +16,14 @@ class AllDownloadsWidget final : public QWidget
 public:
     explicit AllDownloadsWidget(QWidget *parent = nullptr);
 
+    // Toolbar / keyboard actions on the current selection.
+    void removeSelected(bool deleteFiles);
+    void startSelected();
+    void stopSelected();
+    void openSelectedFolder();
+
 private:
     void refreshDetails();
-    void removeSelected(bool deleteFiles);
 
     DownloadsView *m_view = nullptr;
     DownloadDetailsPanel *m_details = nullptr;

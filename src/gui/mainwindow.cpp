@@ -414,8 +414,8 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
         tr("yt-dlp"));
 
     // Unified overview tab, placed first.
-    auto *allDownloadsWidget = new AllDownloadsWidget(this);
-    m_tabs->insertTab(0, allDownloadsWidget,
+    m_allDownloadsWidget = new AllDownloadsWidget(this);
+    m_tabs->insertTab(0, m_allDownloadsWidget,
 #ifndef Q_OS_MACOS
         UIThemeManager::instance()->getIcon(u"download"_s, u"folder-remote"_s),
 #endif
@@ -470,12 +470,50 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
 #endif // Q_OS_MACOS
 
     // Transfer list slots
+#ifdef ENABLE_MEDIADL
+    // The toolbar acts on whichever downloads tab is showing.
+    const auto routed = [this](const auto &onTransfers, const auto &onMedia, const auto &onAll)
+    {
+        const QWidget *current = m_tabs->currentWidget();
+        if (current == m_mediaDownloadsWidget)
+            onMedia(m_mediaDownloadsWidget);
+        else if (current == m_allDownloadsWidget)
+            onAll(m_allDownloadsWidget);
+        else
+            onTransfers();
+    };
+    connect(m_ui->actionStart, &QAction::triggered, this, [this, routed]
+    {
+        routed([this] { m_transferListWidget->startSelectedTorrents(); }
+            , [](MediaDownloadsWidget *w) { w->startSelected(); }
+            , [](AllDownloadsWidget *w) { w->startSelected(); });
+    });
+    connect(m_ui->actionStop, &QAction::triggered, this, [this, routed]
+    {
+        routed([this] { m_transferListWidget->stopSelectedTorrents(); }
+            , [](MediaDownloadsWidget *w) { w->stopSelected(); }
+            , [](AllDownloadsWidget *w) { w->stopSelected(); });
+    });
+    connect(m_ui->actionOpenDestinationFolder, &QAction::triggered, this, [this, routed]
+    {
+        routed([this] { m_transferListWidget->openSelectedTorrentsFolder(); }
+            , [](MediaDownloadsWidget *w) { w->openSelectedFolder(); }
+            , [](AllDownloadsWidget *w) { w->openSelectedFolder(); });
+    });
+    connect(m_ui->actionDelete, &QAction::triggered, this, [this, routed]
+    {
+        routed([this] { m_transferListWidget->softDeleteSelectedTorrents(); }
+            , [](MediaDownloadsWidget *w) { w->removeSelected(false); }
+            , [](AllDownloadsWidget *w) { w->removeSelected(false); });
+    });
+#else
     connect(m_ui->actionStart, &QAction::triggered, m_transferListWidget, &TransferListWidget::startSelectedTorrents);
     connect(m_ui->actionStop, &QAction::triggered, m_transferListWidget, &TransferListWidget::stopSelectedTorrents);
-    connect(m_ui->actionPauseSession, &QAction::triggered, m_transferListWidget, &TransferListWidget::pauseSession);
-    connect(m_ui->actionResumeSession, &QAction::triggered, m_transferListWidget, &TransferListWidget::resumeSession);
     connect(m_ui->actionOpenDestinationFolder, &QAction::triggered, m_transferListWidget, &TransferListWidget::openSelectedTorrentsFolder);
     connect(m_ui->actionDelete, &QAction::triggered, m_transferListWidget, &TransferListWidget::softDeleteSelectedTorrents);
+#endif
+    connect(m_ui->actionPauseSession, &QAction::triggered, m_transferListWidget, &TransferListWidget::pauseSession);
+    connect(m_ui->actionResumeSession, &QAction::triggered, m_transferListWidget, &TransferListWidget::resumeSession);
     connect(m_ui->actionTopQueuePos, &QAction::triggered, m_transferListWidget, &TransferListWidget::topQueuePosSelectedTorrents);
     connect(m_ui->actionIncreaseQueuePos, &QAction::triggered, m_transferListWidget, &TransferListWidget::increaseQueuePosSelectedTorrents);
     connect(m_ui->actionDecreaseQueuePos, &QAction::triggered, m_transferListWidget, &TransferListWidget::decreaseQueuePosSelectedTorrents);

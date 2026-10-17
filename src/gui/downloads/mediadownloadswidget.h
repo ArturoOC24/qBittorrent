@@ -23,12 +23,17 @@ public:
 
     void promptAddDownload();
 
+    // Toolbar / keyboard actions on the current selection.
+    void removeSelected(bool deleteFiles);
+    void startSelected();
+    void stopSelected();
+    void openSelectedFolder();
+
 private:
     void showContextMenu(const QPoint &pos);
     Download::MediaDownload *selectedDownload() const;
 
     void refreshDetails();
-    void removeSelected(bool deleteFiles);
 
     DownloadsView *m_view = nullptr;
     DownloadDetailsPanel *m_details = nullptr;
