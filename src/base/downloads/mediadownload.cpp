@@ -116,10 +116,52 @@ void Download::MediaDownload::start()
     if (m_process && (m_process->state() != QProcess::NotRunning))
         return;
 
+    m_downloadSpeed = 0;
     buildProcess();
     m_errorMessage.clear();
     setState(DownloadState::Downloading);
     m_process->start(QIODevice::ReadOnly);
+}
+
+void Download::MediaDownload::restart()
+{
+    if (m_process && (m_process->state() != QProcess::NotRunning))
+    {
+        m_process->kill();
+        m_process->waitForFinished(2000);
+    }
+
+    m_fresh = true;
+    m_progress = 0;
+    m_downloadedSize = 0;
+    m_downloadSpeed = 0;
+    m_eta = -1;
+    start();
+}
+
+void Download::MediaDownload::restoreState(const DownloadState state, const int progress
+    , const qint64 totalSize, const QString &errorMessage)
+{
+    m_totalSize = totalSize;
+    m_errorMessage = errorMessage;
+    switch (state)
+    {
+    case DownloadState::Completed:
+        m_state = DownloadState::Completed;
+        m_progress = 100;
+        m_downloadedSize = (totalSize > 0) ? totalSize : 0;
+        break;
+    case DownloadState::Errored:
+        m_state = DownloadState::Errored;
+        m_progress = progress;
+        break;
+    default: // interrupted by closing the program: left stopped, resumable
+        m_state = DownloadState::Stopped;
+        m_progress = progress;
+        if (totalSize > 0)
+            m_downloadedSize = (totalSize * progress) / 100;
+        break;
+    }
 }
 
 void Download::MediaDownload::stop()
@@ -142,6 +184,9 @@ void Download::MediaDownload::buildProcess()
     m_process->setProcessEnvironment(env);
 
     QStringList args;
+    if (m_fresh)
+        args << u"--no-continue"_s << u"--force-overwrites"_s;
+    m_fresh = false;
     args << u"--encoding"_s << u"utf-8"_s << u"--no-colors"_s << u"--newline"_s << u"--no-playlist"_s;
     // Machine-readable progress on every update.
     args << u"--progress-template"_s

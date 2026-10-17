@@ -75,8 +75,12 @@ namespace Download
 
         bool isFinished() const;         // completed, stopped or errored
 
-        void start();
+        void start();     // starts or resumes (yt-dlp continues partial files)
+        void restart();   // discards partial/previous files and downloads again
         void stop();
+
+        // Applies persisted state to a freshly created object (see MediaDownloadManager::load).
+        void restoreState(DownloadState state, int progress, qint64 totalSize, const QString &errorMessage);
 
     signals:
         void updated(MediaDownload *download);
@@ -94,6 +98,7 @@ namespace Download
         QProcess *m_process = nullptr;
         QByteArray m_stdoutBuffer;
 
+        bool m_fresh = false;
         DownloadState m_state = DownloadState::Queued;
         int m_progress = 0;
         qint64 m_totalSize = -1;

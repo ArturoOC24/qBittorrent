@@ -9,6 +9,7 @@
 #include "base/bittorrent/session.h"
 #include "base/global.h"
 #include "base/profile.h"
+#include "base/utils/fs.h"
 #include "base/utils/io.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -145,7 +146,12 @@ Download::MediaDownload *Download::MediaDownloadManager::addDownload(const QStri
     params.format = format.isEmpty() ? m_defaultFormat.get() : format;
 
     auto *download = new MediaDownload(params, resolvedEnginePath(), this);
-    connect(download, &MediaDownload::updated, this, [this](MediaDownload *d) { emit downloadUpdated(d); });
+    connect(download, &MediaDownload::updated, this, [this](MediaDownload *d)
+    {
+        emit downloadUpdated(d);
+        if (d->isFinished())
+            store();
+    });
     connect(download, &MediaDownload::finished, this, [this](MediaDownload *) { store(); });
 
     m_downloads.append(download);
@@ -158,12 +164,15 @@ Download::MediaDownload *Download::MediaDownloadManager::addDownload(const QStri
 
 void Download::MediaDownloadManager::removeDownload(MediaDownload *download, const bool deleteFiles)
 {
-    Q_UNUSED(deleteFiles); // TODO: optionally delete partial files
     if (!m_downloads.contains(download))
         return;
 
+    const Path content = download->contentPath();
+
     emit downloadAboutToBeRemoved(download);
     download->stop();
+    if (deleteFiles && !content.isEmpty())
+        Utils::Fs::removeDirRecursively(content);
     m_downloads.removeAll(download);
     download->deleteLater();
     store();
@@ -185,10 +194,19 @@ void Download::MediaDownloadManager::load()
             continue;
         const MediaDownloadParams params = MediaDownloadParams::fromJson(value.toObject());
         auto *download = new MediaDownload(params, resolvedEnginePath(), this);
-        connect(download, &MediaDownload::updated, this, [this](MediaDownload *d) { emit downloadUpdated(d); });
+        const QJsonObject obj = value.toObject();
+        download->restoreState(static_cast<DownloadState>(obj.value(u"state"_s).toInt(static_cast<int>(DownloadState::Stopped)))
+            , obj.value(u"progress"_s).toInt(), static_cast<qint64>(obj.value(u"totalSize"_s).toDouble(-1))
+            , obj.value(u"error"_s).toString());
+        connect(download, &MediaDownload::updated, this, [this](MediaDownload *d)
+        {
+            emit downloadUpdated(d);
+            if (d->isFinished())
+                store();
+        });
         connect(download, &MediaDownload::finished, this, [this](MediaDownload *) { store(); });
         m_downloads.append(download);
-        // Note: restored downloads are not auto-resumed; the user restarts them.
+        // Interrupted downloads come back stopped; the user resumes them.
     }
 }
 
@@ -196,7 +214,14 @@ void Download::MediaDownloadManager::store() const
 {
     QJsonArray array;
     for (const MediaDownload *download : m_downloads)
-        array.append(download->params().toJson());
+    {
+        QJsonObject obj = download->params().toJson();
+        obj.insert(u"state"_s, static_cast<int>(download->state()));
+        obj.insert(u"progress"_s, download->progress());
+        obj.insert(u"totalSize"_s, static_cast<double>(download->totalSize()));
+        obj.insert(u"error"_s, download->errorMessage());
+        array.append(obj);
+    }
 
     const QByteArray data = QJsonDocument(array).toJson(QJsonDocument::Compact);
     const auto result = Utils::IO::saveToFile(stateFilePath(), data);

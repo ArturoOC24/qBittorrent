@@ -60,6 +60,12 @@ MediaDownloadsWidget::MediaDownloadsWidget(QWidget *parent)
     m_view->header()->setSectionResizeMode(MediaDownloadsModel::TR_NAME, QHeaderView::Interactive);
 
     connect(m_view, &QWidget::customContextMenuRequested, this, &MediaDownloadsWidget::showContextMenu);
+    connect(m_view, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex &index)
+    {
+        const Download::MediaDownload *d = m_model->downloadForRow(index.row());
+        if (d && !d->contentPath().isEmpty())
+            Utils::Gui::openPath(d->contentPath());
+    });
 
     m_details = new DownloadDetailsPanel(this);
     layout->addWidget(DownloadDetailsPanel::createSplitter(m_view, m_details, this), 1);
@@ -129,16 +135,22 @@ void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
     {
         menu->addSeparator();
 
-        if (download->isFinished())
-        {
-            menu->addAction(UIThemeManager::instance()->getIcon(u"torrent-start"_s), tr("Restart")
-                , this, [download] { download->start(); });
-        }
-        else
+        const bool active = !download->isFinished();
+        const bool resumable = (download->state() == Download::DownloadState::Stopped)
+                || (download->state() == Download::DownloadState::Errored);
+
+        if (active)
         {
             menu->addAction(UIThemeManager::instance()->getIcon(u"torrent-stop"_s), tr("Stop")
                 , this, [download] { download->stop(); });
         }
+        if (resumable)
+        {
+            menu->addAction(UIThemeManager::instance()->getIcon(u"torrent-start"_s), tr("Resume")
+                , this, [download] { download->start(); });
+        }
+        menu->addAction(UIThemeManager::instance()->getIcon(u"view-refresh"_s), tr("Restart")
+            , this, [download] { download->restart(); });
 
         menu->addAction(UIThemeManager::instance()->getIcon(u"directory"_s), tr("Open destination folder")
             , this, [download]
@@ -160,6 +172,22 @@ void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
             }
             for (Download::MediaDownload *d : toRemove)
                 manager->removeDownload(d);
+        });
+        menu->addAction(UIThemeManager::instance()->getIcon(u"edit-clear"_s), tr("Remove and delete files")
+            , this, [this, manager]
+        {
+            const QModelIndexList selected = m_view->selectionModel()->selectedRows();
+            QList<Download::MediaDownload *> toRemove;
+            for (const QModelIndex &idx : selected)
+            {
+                if (Download::MediaDownload *d = m_model->downloadForRow(idx.row()))
+                    toRemove.append(d);
+            }
+            if (QMessageBox::question(this, tr("Delete files"), tr("Remove the selected downloads and delete their files from disk?"))
+                    != QMessageBox::Yes)
+                return;
+            for (Download::MediaDownload *d : toRemove)
+                manager->removeDownload(d, true);
         });
     }
 
