@@ -238,7 +238,7 @@
   </action>
   <action name="actionDownloadFromURL">
    <property name="text">
-    <string>Add Torrent &amp;Link...</string>
+    <string>Add &amp;Link...</string>
    </property>
    <property name="iconText">
     <string>Open URL</string>

@@ -121,6 +121,9 @@
 #ifdef ENABLE_MEDIADL
 #include "downloads/alldownloadswidget.h"
 #include "downloads/mediadownloadswidget.h"
+#ifdef ENABLE_MEDIADL
+#include "base/downloads/mediadownloadmanager.h"
+#endif
 #endif
 #include "transferlistmodel.h"
 #include "transferlistwidget.h"
@@ -2181,10 +2184,47 @@ void MainWindow::reloadTorrentStats(const QList<BitTorrent::Torrent *> &torrents
     }
 }
 
+namespace
+{
+#ifdef ENABLE_MEDIADL
+    // Decides whether a link is a media page (yt-dlp) rather than a torrent.
+    bool isMediaLink(const QString &str)
+    {
+        if (!(str.startsWith(u"http://", Qt::CaseInsensitive) || str.startsWith(u"https://", Qt::CaseInsensitive)))
+            return false; // magnets, info-hashes, local paths and ftp stay torrents
+
+        const QUrl url {str};
+        const QString path = url.path().toLower();
+        const QString whole = str.toLower();
+        return !(path.endsWith(u".torrent"_s) || whole.contains(u"magnet:"_s)
+                 || whole.contains(u"/torrent"_s) || whole.contains(u"download.php"_s)
+                 || whole.contains(u"action=download"_s));
+    }
+#endif
+}
+
 void MainWindow::downloadFromURLList(const QStringList &urlList)
 {
     for (const QString &url : urlList)
+    {
+#ifdef ENABLE_MEDIADL
+        auto *mediaManager = Download::MediaDownloadManager::instance();
+        if (mediaManager && isMediaLink(url))
+        {
+            if (mediaManager->isEngineAvailable())
+            {
+                mediaManager->addDownload(url);
+                continue;
+            }
+
+            const auto answer = QMessageBox::question(this, tr("yt-dlp not found")
+                , tr("This link looks like a media page, but yt-dlp was not found. Try to download it as a torrent instead?"));
+            if (answer != QMessageBox::Yes)
+                continue;
+        }
+#endif
         app()->addTorrentManager()->addTorrent(url);
+    }
 }
 
 void MainWindow::populateDesktopIntegrationMenu()

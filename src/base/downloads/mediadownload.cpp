@@ -188,6 +188,7 @@ void Download::MediaDownload::buildProcess()
     // Make yt-dlp print UTF-8 so titles with non-ASCII characters survive the pipe.
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(u"PYTHONUTF8"_s, u"1"_s);
+    env.insert(u"PYTHONUNBUFFERED"_s, u"1"_s);
     env.insert(u"PYTHONIOENCODING"_s, u"utf-8"_s);
     m_process->setProcessEnvironment(env);
 
