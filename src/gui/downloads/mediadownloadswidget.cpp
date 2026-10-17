@@ -195,6 +195,11 @@ void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
             menu->addAction(theme->getIcon(u"torrent-start"_s, u"media-playback-start"_s), tr("&Start"), this, &MediaDownloadsWidget::startSelected);
         if (anyActive)
             menu->addAction(theme->getIcon(u"torrent-stop"_s, u"media-playback-pause"_s), tr("Sto&p"), this, &MediaDownloadsWidget::stopSelected);
+        menu->addAction(theme->getIcon(u"reannounce"_s, u"view-refresh"_s), tr("Reload &formats and info"), this, [selected]
+        {
+            for (Download::MediaDownload *d : selected)
+                d->refreshInfo();
+        });
         menu->addAction(theme->getIcon(u"force-recheck"_s, u"view-refresh"_s), tr("Re&start download"), this, [selected]
         {
             for (Download::MediaDownload *d : selected)

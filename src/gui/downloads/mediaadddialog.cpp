@@ -23,6 +23,7 @@
 #include "base/path.h"
 #include "base/preferences.h"
 #include "base/utils/misc.h"
+#include "cookiecapturedialog.h"
 #include "mediaformatpresets.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -138,7 +139,27 @@ MediaAddDialog::MediaAddDialog(const QString &url, QWidget *parent)
     for (const MediaFormatPreset &preset : mediaFormatPresets())
         m_qualityCombo->addItem(MediaFormatPreset::tr(preset.label));
     m_qualityCombo->setItemText(manualIndex(), tr("Formats selected below"));
-    form->addRow(tr("Quality:"), m_qualityCombo);
+    // Quality selector plus actions to re-read the link (e.g. after adding cookies).
+    auto *qualityRow = new QWidget(this);
+    auto *qualityLayout = new QHBoxLayout(qualityRow);
+    qualityLayout->setContentsMargins(0, 0, 0, 0);
+    qualityLayout->addWidget(m_qualityCombo, 1);
+    m_reloadButton = new QPushButton(tr("Reload formats"), this);
+    m_reloadButton->setToolTip(tr("Ask the site again, e.g. after capturing cookies"));
+    auto *cookiesButton = new QPushButton(tr("Cookies..."), this);
+    cookiesButton->setToolTip(tr("Capture or import cookies, then reload the formats"));
+    qualityLayout->addWidget(m_reloadButton);
+    qualityLayout->addWidget(cookiesButton);
+    form->addRow(tr("Quality:"), qualityRow);
+    connect(m_reloadButton, &QPushButton::clicked, this, &MediaAddDialog::startProbe);
+    connect(cookiesButton, &QPushButton::clicked, this, [this]
+    {
+        auto *dialog = new CookieCaptureDialog(this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        // New cookies may unlock more formats (or the video itself).
+        connect(dialog, &QDialog::finished, this, &MediaAddDialog::startProbe);
+        dialog->open();
+    });
     mainLayout->addLayout(form);
 
     m_formatsTree = new QTreeWidget(this);
@@ -224,6 +245,25 @@ void MediaAddDialog::startProbe()
     if (!manager)
         return;
 
+    // Restarting: drop the previous attempt and its results.
+    if (m_probe)
+    {
+        m_probe->disconnect(this);
+        if (m_probe->state() != QProcess::NotRunning)
+        {
+            m_probe->kill();
+            m_probe->waitForFinished(1000);
+        }
+        m_probe->deleteLater();
+    }
+    m_info = {};
+    m_formats = {};
+    m_formatsTree->clear();
+    m_statusLabel->setText(tr("Fetching information from the link..."));
+    m_busy->show();
+    m_reloadButton->setEnabled(false);
+    updateSummary();
+
     m_probe = new QProcess(this);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(u"PYTHONUTF8"_s, u"1"_s);
@@ -238,6 +278,7 @@ void MediaAddDialog::startProbe()
         if (error == QProcess::FailedToStart)
         {
             m_busy->hide();
+            m_reloadButton->setEnabled(true);
             m_statusLabel->setText(tr("Could not start yt-dlp."));
         }
     });
@@ -247,6 +288,7 @@ void MediaAddDialog::startProbe()
 void MediaAddDialog::onProbeFinished(const int exitCode)
 {
     m_busy->hide();
+    m_reloadButton->setEnabled(true);
     const QJsonObject dump = QJsonDocument::fromJson(m_probe->readAllStandardOutput()).object();
     if ((exitCode != 0) || dump.isEmpty())
     {

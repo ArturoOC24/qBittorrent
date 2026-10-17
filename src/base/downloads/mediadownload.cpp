@@ -228,6 +228,75 @@ void Download::MediaDownload::restoreState(const DownloadState state, const int 
     }
 }
 
+bool Download::MediaDownload::isRefreshingInfo() const
+{
+    return m_infoProcess && (m_infoProcess->state() != QProcess::NotRunning);
+}
+
+void Download::MediaDownload::refreshInfo()
+{
+    if (isRefreshingInfo())
+        return;
+
+    const auto *manager = MediaDownloadManager::instance();
+    delete m_infoProcess;
+    m_infoProcess = new QProcess(this);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(u"PYTHONUTF8"_s, u"1"_s);
+    env.insert(u"PYTHONIOENCODING"_s, u"utf-8"_s);
+    m_infoProcess->setProcessEnvironment(env);
+    m_infoProcess->setProgram(manager ? manager->resolvedEnginePath().toString() : m_enginePath.toString());
+    QStringList args {u"-J"_s, u"--no-playlist"_s, u"--no-warnings"_s, u"--encoding"_s, u"utf-8"_s};
+    if (manager)
+        args << manager->probeArguments();
+    args << m_params.url;
+    m_infoProcess->setArguments(args);
+
+    connect(m_infoProcess, &QProcess::finished, this, [this](const int exitCode)
+    {
+        const QJsonObject dump = QJsonDocument::fromJson(m_infoProcess->readAllStandardOutput()).object();
+        if ((exitCode != 0) || dump.isEmpty())
+        {
+            const QString output = QString::fromUtf8(m_infoProcess->readAllStandardError());
+            const qsizetype pos = output.lastIndexOf(u"ERROR:");
+            if (pos >= 0)
+                m_errorMessage = output.mid(pos + 6).trimmed();
+            emit updated(this);
+            return;
+        }
+
+        QJsonObject info;
+        for (const QString &key : INFO_FIELDS.split(u','))
+        {
+            if (const QJsonValue value = dump.value(key); !value.isUndefined() && !value.isNull())
+                info.insert(key, value);
+        }
+        QJsonArray formats;
+        for (const QJsonValue &value : dump.value(u"formats"_s).toArray())
+        {
+            const QJsonObject source = value.toObject();
+            QJsonObject format;
+            for (const QString &key : FORMAT_FIELDS.split(u','))
+            {
+                if (const QJsonValue v = source.value(key); !v.isUndefined() && !v.isNull())
+                    format.insert(key, v);
+            }
+            formats.append(format);
+        }
+
+        // Keep what was actually downloaded, refresh what the site offers.
+        if (m_params.info.isEmpty() || !isFinished() || (m_state != DownloadState::Completed))
+            m_params.info = info;
+        m_params.availableFormats = formats;
+        if (const QString title = info.value(u"title"_s).toString(); !title.isEmpty() && (m_params.name == m_params.url))
+            m_params.name = title;
+        if (m_state == DownloadState::Errored)
+            m_errorMessage.clear();
+        emit updated(this);
+    });
+    m_infoProcess->start(QIODevice::ReadOnly);
+}
+
 void Download::MediaDownload::enqueue()
 {
     if (m_process && (m_process->state() != QProcess::NotRunning))

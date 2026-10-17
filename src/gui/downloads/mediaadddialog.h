@@ -10,6 +10,7 @@ class QLabel;
 class QLineEdit;
 class QProcess;
 class QProgressBar;
+class QPushButton;
 class QTreeWidget;
 
 // Shown when a media link is added: asks yt-dlp what the link offers (title,
@@ -46,6 +47,7 @@ private:
     QLabel *m_statusLabel = nullptr;
     QProgressBar *m_busy = nullptr;
     QComboBox *m_qualityCombo = nullptr;
+    QPushButton *m_reloadButton = nullptr;
     QTreeWidget *m_formatsTree = nullptr;
     QLabel *m_summaryLabel = nullptr;
     QLineEdit *m_savePathEdit = nullptr;
