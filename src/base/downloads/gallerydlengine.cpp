@@ -44,27 +44,130 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace
 {
+    const QString START_MARKER = u"QBTSTART|"_s;
     const QString FILE_MARKER = u"QBTGDL|"_s;
     const QString SKIP_MARKER = u"QBTSKIP|"_s;
+    const QString PROGRESS_MARKER = u"QBTPRG|"_s;
+    const QString COUNT_MARKER = u"QBTCOUNT|"_s;
     // Large galleries are listed up to this many files when probing.
     const int PROBE_FILE_LIMIT = 2000;
+    // gallery-dl prints progress for every received chunk: refresh at most this often.
+    const qint64 PROGRESS_INTERVAL_MS = 400;
 
-    // gallery-dl reports one finished (or skipped) file at a time: progress is
-    // files done / files in the gallery (known from the probe), and speed is
-    // derived from the sizes of the files on disk.
+    // gallery-dl's own output (start/success/skip/progress) turned into
+    // machine-readable lines; progress goes to standard error.
+    QString outputModeOption()
+    {
+        return u"output.mode={\"start\":\"QBTSTART|{}\\n\",\"success\":\"QBTGDL|{}\\n\",\"skip\":\"QBTSKIP|{}\\n\","
+            "\"progress\":\"QBTPRG|{0}|{1}\\n\",\"progress-total\":\"QBTPRG|{0}|{1}|{2}|{3}\\n\"}"_s;
+    }
+
+    // gallery-dl's formatted sizes: "512", "12.34k", "1.10G" (decimal units).
+    qint64 parseSize(const QString &text)
+    {
+        QString value = text.trimmed();
+        if (value.endsWith(u'B'))
+            value.chop(1);
+        if (value.isEmpty())
+            return -1;
+        double factor = 1;
+        switch (value.back().toUpper().toLatin1())
+        {
+        case 'K': factor = 1e3; break;
+        case 'M': factor = 1e6; break;
+        case 'G': factor = 1e9; break;
+        case 'T': factor = 1e12; break;
+        default: break;
+        }
+        if (factor > 1)
+            value.chop(1);
+        bool ok = false;
+        const double number = value.toDouble(&ok);
+        return ok ? static_cast<qint64>(number * factor) : -1;
+    }
+
+    // gallery-dl downloads one file at a time and reports its byte progress:
+    // overall progress is (finished files + fraction of the current one) /
+    // files in the gallery, and sizes add up the finished files.
     class GalleryDlSession final : public Download::EngineSession
     {
     public:
         bool parseOutput(const QString &line, Download::MediaDownloadParams &params, Download::TransferStats &stats) override;
+        LineResult parseErrorOutput(const QString &line, Download::MediaDownloadParams &params, Download::TransferStats &stats) override;
 
     private:
-        QDateTime m_started = QDateTime::currentDateTimeUtc();
-        QDateTime m_lastSample = m_started;
-        qint64 m_lastBytes = 0;
+        void updateOverall(const Download::MediaDownloadParams &params, Download::TransferStats &stats) const;
+
+        qint64 m_doneBytes = 0;          // finished files of this run
+        qint64 m_currentBytes = 0;       // received of the current file
+        qint64 m_currentTotal = -1;      // size of the current file, -1 if unknown
+        qint64 m_speed = 0;
+        QDateTime m_lastProgressUpdate;
     };
+
+    void GalleryDlSession::updateOverall(const Download::MediaDownloadParams &params, Download::TransferStats &stats) const
+    {
+        if (stats.fileCount < 0)
+            stats.fileCount = params.info.value(u"fileCount"_s).toInt(-1);
+        const qint64 knownTotal = static_cast<qint64>(params.info.value(u"totalSize"_s).toDouble(-1));
+
+        stats.downloadedSize = m_doneBytes + m_currentBytes;
+        stats.downloadSpeed = m_speed;
+
+        const double fraction = (m_currentTotal > 0) ? std::min(1.0, static_cast<double>(m_currentBytes) / m_currentTotal) : 0.0;
+        if (knownTotal > 0)
+        {
+            stats.totalSize = knownTotal;
+            stats.progress = static_cast<int>(std::min<qint64>(100, (stats.downloadedSize * 100) / knownTotal));
+        }
+        else if (stats.fileCount > 0)
+        {
+            stats.progress = std::min(100, static_cast<int>(((stats.filesDone + fraction) * 100.0) / stats.fileCount));
+            // Estimate from the average file so far.
+            const double filesSoFar = stats.filesDone + fraction;
+            if (filesSoFar > 0)
+                stats.totalSize = static_cast<qint64>((stats.downloadedSize / filesSoFar) * stats.fileCount);
+        }
+        else
+        {
+            // Unknown number of files: show the current file's progress.
+            stats.progress = static_cast<int>(fraction * 100);
+            stats.totalSize = (m_currentTotal > 0) ? (m_doneBytes + m_currentTotal) : -1;
+        }
+
+        stats.eta = ((stats.totalSize > 0) && (m_speed > 0))
+            ? static_cast<int>(std::max<qint64>(0, stats.totalSize - stats.downloadedSize) / m_speed) : -1;
+    }
 
     bool GalleryDlSession::parseOutput(const QString &line, Download::MediaDownloadParams &params, Download::TransferStats &stats)
     {
+        if (line.startsWith(COUNT_MARKER))
+        {
+            bool ok = false;
+            const int count = line.mid(COUNT_MARKER.size()).trimmed().toInt(&ok);
+            if (!ok || (count <= 0) || (stats.fileCount > 0))
+                return false;
+            stats.fileCount = count;
+            updateOverall(params, stats);
+            return true;
+        }
+
+        if (line.startsWith(START_MARKER))
+        {
+            const Path file {line.mid(START_MARKER.size()).trimmed()};
+            if (file.isEmpty())
+                return false;
+            if (params.contentPath.isEmpty())
+                params.contentPath = file.parentPath();
+            // Until the gallery's real title is known (see MediaDownload::applyProbe).
+            if ((params.name == params.url) && !params.info.contains(u"title"_s))
+                params.name = params.contentPath.filename();
+            m_currentBytes = 0;
+            m_currentTotal = -1;
+            updateOverall(params, stats);
+            return true;
+        }
+
         const bool done = line.startsWith(FILE_MARKER);
         const bool skipped = line.startsWith(SKIP_MARKER);
         if (!done && !skipped)
@@ -77,32 +180,40 @@ namespace
         if (params.contentPath.isEmpty())
             params.contentPath = file.parentPath();
         params.finalFile = file;
-        if (params.name == params.url)
+        if ((params.name == params.url) && !params.info.contains(u"title"_s))
             params.name = params.contentPath.filename();
 
         ++stats.filesDone;
-        if (stats.fileCount < 0)
-            stats.fileCount = params.info.value(u"fileCount"_s).toInt(-1);
-        stats.downloadedSize += QFileInfo(file.data()).size();
+        m_doneBytes += QFileInfo(file.data()).size();
+        m_currentBytes = 0;
+        m_currentTotal = -1;
+        updateOverall(params, stats);
+        return true;
+    }
+
+    // "QBTPRG|received|speed" or "QBTPRG|received|speed|size|percent".
+    Download::EngineSession::LineResult GalleryDlSession::parseErrorOutput(const QString &line
+        , Download::MediaDownloadParams &params, Download::TransferStats &stats)
+    {
+        const qsizetype markerPos = line.indexOf(PROGRESS_MARKER);
+        if (markerPos < 0)
+            return LineResult::Ignored;
+
+        const QStringList parts = line.mid(markerPos + PROGRESS_MARKER.size()).split(u'|');
+        if (parts.size() < 2)
+            return LineResult::Consumed;
+
+        m_currentBytes = std::max<qint64>(0, parseSize(parts.at(0)));
+        m_speed = std::max<qint64>(0, parseSize(parts.at(1)));
+        if (parts.size() >= 3)
+            m_currentTotal = parseSize(parts.at(2));
 
         const QDateTime now = QDateTime::currentDateTimeUtc();
-        if (const qint64 ms = m_lastSample.msecsTo(now); ms >= 1000)
-        {
-            stats.downloadSpeed = ((stats.downloadedSize - m_lastBytes) * 1000) / ms;
-            m_lastSample = now;
-            m_lastBytes = stats.downloadedSize;
-        }
-
-        if (stats.fileCount > 0)
-        {
-            stats.progress = std::min(100, (stats.filesDone * 100) / stats.fileCount);
-            const qint64 elapsed = m_started.secsTo(now);
-            const int remaining = stats.fileCount - stats.filesDone;
-            stats.eta = (stats.filesDone > 0) ? static_cast<int>((elapsed * remaining) / stats.filesDone) : -1;
-            // Estimated total from the average file size so far.
-            stats.totalSize = (stats.downloadedSize * stats.fileCount) / std::max(1, stats.filesDone);
-        }
-        return true;
+        if (m_lastProgressUpdate.isValid() && (m_lastProgressUpdate.msecsTo(now) < PROGRESS_INTERVAL_MS))
+            return LineResult::Consumed;
+        m_lastProgressUpdate = now;
+        updateOverall(params, stats);
+        return LineResult::Changed;
     }
 
     QString capitalized(const QString &text)
@@ -279,8 +390,11 @@ QStringList Download::GalleryDlEngine::downloadArguments(const MediaDownloadPara
     args << u"-o"_s << u"downloader.part=true"_s;
     // gallery-dl creates its own sub-folders (site/gallery) under the base folder.
     args << u"-d"_s << (params.tempPath.isEmpty() ? params.savePath : params.tempPath).toString();
-    args << u"--Print"_s << (u"after:"_s + FILE_MARKER + u"{_path}"_s);
-    args << u"--Print"_s << (u"skip:"_s + SKIP_MARKER + u"{_path}"_s);
+    // Machine-readable start/finish/skip lines and live byte progress.
+    args << u"-o"_s << u"output.shorten=false"_s << u"-o"_s << outputModeOption();
+    args << u"-o"_s << u"downloader.progress=0.5"_s;
+    // Number of files of the gallery, when the site's metadata has it.
+    args << u"--Print"_s << (u"prepare:"_s + COUNT_MARKER + u"{count}"_s);
     if (restart)
         args << u"--no-skip"_s;
     if (!o.filenameFormat.trimmed().isEmpty())
@@ -348,7 +462,9 @@ Download::ProbeResult Download::GalleryDlEngine::parseProbe(const QByteArray &ou
                 QString name = meta.value(u"filename"_s).toString();
                 if (!extension.isEmpty())
                     name += u'.' + extension;
-                const qint64 size = meta.value(u"file_size"_s).toVariant().toLongLong();
+                qint64 size = meta.value(u"file_size"_s).toVariant().toLongLong();
+                if (size <= 0)
+                    size = meta.value(u"size"_s).toVariant().toLongLong();
                 const int width = meta.value(u"width"_s).toInt(meta.value(u"image_width"_s).toInt());
                 const int height = meta.value(u"height"_s).toInt(meta.value(u"image_height"_s).toInt());
                 QString preview = firstString(meta, {u"preview_file_url"_s, u"preview_url"_s, u"thumbnail"_s, u"sample_url"_s});
@@ -380,7 +496,7 @@ Download::ProbeResult Download::GalleryDlEngine::parseProbe(const QByteArray &ou
     result.ok = true;
     result.fileCount = static_cast<int>(result.entries.size());
     const QString site = capitalized(directory.value(u"category"_s).toString());
-    QString title = firstString(directory, {u"title"_s, u"gallery_title"_s, u"album"_s, u"search_tags"_s, u"tags"_s
+    QString title = firstString(directory, {u"title"_s, u"gallery_title"_s, u"album_name"_s, u"album"_s, u"gallery"_s, u"search_tags"_s, u"tags"_s
         , u"user"_s, u"artist"_s, u"author"_s, u"username"_s, u"id"_s});
     if (title.size() > 120)
         title = title.left(120) + u"..."_s;

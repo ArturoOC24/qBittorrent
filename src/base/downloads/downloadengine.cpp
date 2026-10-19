@@ -43,6 +43,15 @@ bool Download::Engine::isAvailable() const
     return !command().isEmpty();
 }
 
+Download::EngineSession::LineResult Download::EngineSession::parseErrorOutput(const QString &line
+    , MediaDownloadParams &params, TransferStats &stats)
+{
+    Q_UNUSED(line);
+    Q_UNUSED(params);
+    Q_UNUSED(stats);
+    return LineResult::Ignored;
+}
+
 bool Download::Engine::isFailedFileLine(const QString &line) const
 {
     Q_UNUSED(line);

@@ -232,6 +232,10 @@ void Download::MediaDownload::startRun()
     m_session = m_engine->createSession();
     m_errorMessage.clear();
     m_failedFiles = 0;
+    // Added without the add dialog (or before it finished reading the link):
+    // ask for the gallery's name and size alongside the download.
+    if ((m_params.engine == EngineType::GalleryDl) && (!m_params.info.contains(u"title"_s) || (m_stats.fileCount < 0)))
+        refreshInfo();
     appendLog(u"--- "_s + QDateTime::currentDateTime().toString(Qt::ISODate) + u' ' + engineName());
     m_process->start(command, m_engine->downloadArguments(m_params, m_restart));
     m_restart = false;
@@ -388,6 +392,7 @@ void Download::MediaDownload::applyProbe(const ProbeResult &result)
         return;
     }
 
+    const bool hadTitle = m_params.info.contains(u"title"_s);
     // Keep what was actually downloaded; refresh what the site offers.
     if ((m_state != DownloadState::Completed) || m_params.info.isEmpty())
         m_params.info = result.info;
@@ -397,8 +402,19 @@ void Download::MediaDownload::applyProbe(const ProbeResult &result)
     {
         m_params.info.insert(u"fileCount"_s, result.fileCount);
         m_stats.fileCount = result.fileCount;
+        // Total size of the gallery when the site reports file sizes.
+        qint64 total = 0;
+        for (const QJsonValue &entry : result.entries)
+            total += entry.toObject().value(u"size"_s).toVariant().toLongLong();
+        if (total > 0)
+        {
+            m_params.info.insert(u"totalSize"_s, static_cast<double>(total));
+            m_stats.totalSize = total;
+        }
     }
-    if (!result.title.isEmpty() && (m_params.name == m_params.url))
+    // The probe's title replaces placeholders (the link, or the folder name a
+    // download picked up before the probe finished), not names set by the user.
+    if (!result.title.isEmpty() && (!hadTitle || (m_params.name == m_params.url)))
         m_params.name = result.title;
     if (m_state == DownloadState::Errored)
         m_errorMessage.clear();
@@ -422,6 +438,20 @@ void Download::MediaDownload::onOutputLine(const QString &line)
 
 void Download::MediaDownload::onErrorLine(const QString &line)
 {
+    if (m_session)
+    {
+        switch (m_session->parseErrorOutput(line, m_params, m_stats))
+        {
+        case EngineSession::LineResult::Changed:
+            emit updated(this);
+            return;
+        case EngineSession::LineResult::Consumed:
+            return;
+        case EngineSession::LineResult::Ignored:
+            break;
+        }
+    }
+
     appendLog(line);
     if (m_engine->isFailedFileLine(line))
         ++m_failedFiles;

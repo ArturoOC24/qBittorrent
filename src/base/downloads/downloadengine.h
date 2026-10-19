@@ -82,8 +82,17 @@ namespace Download
     public:
         virtual ~EngineSession() = default;
 
+        enum class LineResult
+        {
+            Ignored,    // not a line of ours (kept in the log)
+            Consumed,   // ours, nothing to show yet
+            Changed     // ours and the download changed
+        };
+
         // Handles one line of standard output; returns true if anything changed.
         virtual bool parseOutput(const QString &line, MediaDownloadParams &params, TransferStats &stats) = 0;
+        // Handles one line of standard error (progress some engines print there).
+        virtual LineResult parseErrorOutput(const QString &line, MediaDownloadParams &params, TransferStats &stats);
     };
 
     // An external download program (yt-dlp, gallery-dl). Stateless with regard
