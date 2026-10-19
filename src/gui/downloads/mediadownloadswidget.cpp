@@ -106,7 +106,10 @@ MediaDownloadsWidget::MediaDownloadsWidget(const Download::EngineType engine, QW
     {
         // Only the current row matters to the panel.
         const int current = m_view->currentIndex().row();
-        if ((current >= topLeft.row()) && (current <= bottomRight.row()) && (topLeft.column() != MediaDownloadsModel::MDL_QUEUE_POSITION))
+        // Queue-number-only updates (sent for every row) do not concern it.
+        const bool queueOnly = (topLeft.column() == MediaDownloadsModel::MDL_QUEUE_POSITION)
+            && (bottomRight.column() == MediaDownloadsModel::MDL_QUEUE_POSITION);
+        if ((current >= topLeft.row()) && (current <= bottomRight.row()) && !queueOnly)
             refreshDetails();
     });
     connect(m_model, &QAbstractItemModel::rowsRemoved, this, &MediaDownloadsWidget::refreshDetails);
