@@ -50,6 +50,7 @@
 #include "downloadprogressdelegate.h"
 #include "downloadsview.h"
 #include "gui/uithememanager.h"
+#include "mediaadddialog.h"
 #include "mediadownloadsmodel.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -199,11 +200,53 @@ void MediaDownloadsWidget::moveSelected(const Download::MediaDownloadManager::Qu
         m_view->setCurrentIndex(selection.first().topLeft());
 }
 
+void MediaDownloadsWidget::promptAddLink()
+{
+    // Pre-fill with a link from the clipboard, if any.
+    QString suggestion = QGuiApplication::clipboard()->text().trimmed();
+    if (!suggestion.startsWith(u"http", Qt::CaseInsensitive) || suggestion.contains(u'\n'))
+        suggestion.clear();
+
+    const QString engineName = (m_engine == Download::EngineType::GalleryDl) ? u"gallery-dl"_s : u"yt-dlp"_s;
+    bool ok = false;
+    const QString url = QInputDialog::getText(this, tr("Add link to %1").arg(engineName)
+        , tr("Link (it is downloaded with %1, whatever the site):").arg(engineName), QLineEdit::Normal, suggestion, &ok).trimmed();
+    if (!ok || url.isEmpty())
+        return;
+
+    const auto *manager = Download::MediaDownloadManager::instance();
+    if (manager && !manager->isEngineAvailable(m_engine))
+    {
+        QMessageBox::warning(this, tr("Add link"), tr("%1 was not found. Install it or set its location in Options.").arg(engineName));
+        return;
+    }
+    if (manager && manager->options().showAddDialog)
+    {
+        auto *dialog = new MediaAddDialog(url, m_engine, this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->show();
+        return;
+    }
+
+    Download::AddDownloadParams params;
+    params.url = url;
+    params.engine = m_engine;
+    Download::MediaDownloadManager::instance()->addDownload(params);
+}
+
 void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
 {
+    auto *theme = UIThemeManager::instance();
     const QList<Download::MediaDownload *> selection = selectedDownloads();
     if (selection.isEmpty())
+    {
+        // Empty area: adding is all there is to do.
+        auto *menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->addAction(theme->getIcon(u"insert-link"_s), tr("&Add link..."), this, &MediaDownloadsWidget::promptAddLink);
+        menu->popup(m_view->viewport()->mapToGlobal(pos));
         return;
+    }
 
     // The menu does not block: the downloads may be removed while it is open.
     QList<QPointer<Download::MediaDownload>> selected;
@@ -225,7 +268,9 @@ void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
 
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    auto *theme = UIThemeManager::instance();
+
+    menu->addAction(theme->getIcon(u"insert-link"_s), tr("&Add link..."), this, &MediaDownloadsWidget::promptAddLink);
+    menu->addSeparator();
 
     if (anyStartable)
     {
@@ -260,6 +305,23 @@ void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
     });
     restartAction->setToolTip(tr("Discard what was downloaded and start from scratch"));
     menu->setToolTipsVisible(true);
+
+    // Hand the downloads to the other engine, e.g. when a site was routed wrongly.
+    const Download::EngineType other = (m_engine == Download::EngineType::YtDlp) ? Download::EngineType::GalleryDl : Download::EngineType::YtDlp;
+    const QString otherName = (other == Download::EngineType::GalleryDl) ? u"gallery-dl"_s : u"yt-dlp"_s;
+    menu->addAction(theme->getIcon(u"edit-rename"_s), tr("S&witch to %1").arg(otherName), this, [this, alive, other, otherName]
+    {
+        auto *manager = Download::MediaDownloadManager::instance();
+        if (!manager)
+            return;
+        if (!manager->isEngineAvailable(other))
+        {
+            QMessageBox::warning(this, tr("Switch engine"), tr("%1 was not found. Install it or set its location in Options.").arg(otherName));
+            return;
+        }
+        for (Download::MediaDownload *download : alive())
+            manager->switchEngine(download, other);
+    });
 
     menu->addSeparator();
     menu->addAction(theme->getIcon(u"list-remove"_s), tr("&Remove"), this, [this] { removeSelected(false); });

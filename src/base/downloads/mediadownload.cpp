@@ -290,6 +290,25 @@ void Download::MediaDownload::setName(const QString &name)
     emit updated(this);
 }
 
+bool Download::MediaDownload::setEngine(const Engine *engine)
+{
+    if (!engine || (engine == m_engine) || m_process->isRunning() || isActive())
+        return false;
+
+    m_engine = engine;
+    m_params.engine = engine->type();
+    m_params.selection.clear();
+    m_params.requestedFormats = {};
+    m_params.availableFormats = {};
+    m_params.info.remove(u"fileCount"_s);
+    m_stats = {};
+    m_errorMessage.clear();
+    m_state = DownloadState::Stopped;
+    appendLog(tr("Switched to %1").arg(engine->displayName()));
+    emit updated(this);
+    return true;
+}
+
 bool Download::MediaDownload::setLocation(const Path &newSavePath)
 {
     if (!isFinished() || newSavePath.isEmpty())

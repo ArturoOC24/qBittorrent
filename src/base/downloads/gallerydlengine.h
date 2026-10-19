@@ -45,7 +45,7 @@ namespace Download
         int autoRetries = 3;      // repeat the run this many times when files failed
         double sleepSeconds = 0;  // --sleep between files
         QString ugoiraFormat;     // --ugoira (Pixiv animations); empty = keep original
-        QString preferredSites;   // comma-separated domains routed to gallery-dl
+        QString preferredSites;   // extra comma-separated sites routed to gallery-dl (besides the built-in ones)
         QString extraArguments;
     };
 

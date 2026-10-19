@@ -107,16 +107,17 @@ GalleryDlOptionsPage::GalleryDlOptionsPage(QWidget *parent)
 
     // --- Routing
     QFormLayout *routing = OptionsPageHelpers::addGroup(this, mainLayout, tr("Links"));
+    auto *builtIn = new QLabel(Download::GalleryDlEngine::defaultPreferredSites(), this);
+    builtIn->setWordWrap(true);
+    builtIn->setEnabled(false);
+    builtIn->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    routing->addRow(tr("Built-in sites:"), builtIn);
     m_sitesEdit = new QPlainTextEdit(this);
-    m_sitesEdit->setMaximumHeight(90);
-    m_sitesEdit->setToolTip(tr("Links to these sites (comma-separated) go to gallery-dl; everything else goes to yt-dlp."));
-    routing->addRow(tr("Sites for gallery-dl:"), m_sitesEdit);
-    auto *resetSites = new QPushButton(tr("Restore defaults"), this);
-    routing->addRow(QString(), resetSites);
-    connect(resetSites, &QPushButton::clicked, this, [this]
-    {
-        m_sitesEdit->setPlainText(Download::GalleryDlEngine::defaultPreferredSites());
-    });
+    m_sitesEdit->setMaximumHeight(70);
+    m_sitesEdit->setPlaceholderText(u"example.com, othersite.*"_s);
+    m_sitesEdit->setToolTip(tr("Links to these sites (comma-separated) also go to gallery-dl; \"name.*\" matches any domain ending. "
+        "Everything else goes to yt-dlp. A tab's \"Add link\" and \"Switch to\" choose the engine by hand."));
+    routing->addRow(tr("Additional sites:"), m_sitesEdit);
 
     // --- Advanced
     QFormLayout *advanced = OptionsPageHelpers::addGroup(this, mainLayout, tr("Advanced"));

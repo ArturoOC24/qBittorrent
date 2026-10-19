@@ -90,6 +90,9 @@ namespace Download
         bool canStart() const;           // queued, stopped or errored
 
         void setName(const QString &name);
+        // Hands a stopped download over to another engine (format/range
+        // choices do not carry over). Fails while it is running.
+        bool setEngine(const Engine *engine);
         // Moves the finished download's folder under `newSavePath`. Fails while it is running.
         bool setLocation(const Path &newSavePath);
 

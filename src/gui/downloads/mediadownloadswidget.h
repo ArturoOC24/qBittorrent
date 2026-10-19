@@ -61,6 +61,8 @@ public:
     void stopSelected();
     void openSelectedFolder();
     void moveSelected(Download::MediaDownloadManager::QueueMove move);
+    // Asks for a link and downloads it with this tab's engine, whatever the site.
+    void promptAddLink();
 
     // The details panel is owned by the main window and shared between tabs.
     void setDetailsPanel(DownloadDetailsPanel *panel);

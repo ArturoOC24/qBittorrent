@@ -148,10 +148,45 @@ Download::GalleryDlEngine::GalleryDlEngine(const SharedEngineSettings *shared, P
 
 QString Download::GalleryDlEngine::defaultPreferredSites()
 {
-    return u"danbooru.donmai.us, gelbooru.com, safebooru.org, yande.re, konachan.com, e621.net, pixiv.net, "
+    // "name.*" matches the site on any domain ending (bunkr.cr, bunkr.si...).
+    return u"danbooru.donmai.us, gelbooru.com, safebooru.org, yande.re, konachan.*, e621.net, e926.net, pixiv.net, "
+        "deviantart.com, artstation.com, imgur.com, flickr.com, tumblr.com, kemono.*, coomer.*, "
+        "nhentai.net, e-hentai.org, exhentai.org, hitomi.la, mangadex.org, pinterest.*, newgrounds.com, "
+        "furaffinity.net, inkbunny.net, weibo.com, bsky.app, catbox.moe, bunkr.*, bunkrr.*, cyberdrop.*, "
+        "pixeldrain.com, gofile.io, erome.com, imgbox.com, imagebam.com, postimg.cc, saint2.*, "
+        "sankakucomplex.com, rule34.xxx, realbooru.com, zerochan.net, wallhaven.cc, behance.net, "
+        "vsco.co, imagefap.com, nijie.info, fanbox.cc, fantia.jp, skeb.jp, misskey.io, mastodon.social"_s;
+}
+
+namespace
+{
+    // The list shipped by older versions as the whole (editable) setting.
+    const QString OLD_DEFAULT_SITES = u"danbooru.donmai.us, gelbooru.com, safebooru.org, yande.re, konachan.com, e621.net, pixiv.net, "
         "deviantart.com, artstation.com, imgur.com, flickr.com, tumblr.com, kemono.su, kemono.cr, coomer.su, "
         "nhentai.net, e-hentai.org, exhentai.org, hitomi.la, mangadex.org, pinterest.com, newgrounds.com, "
         "furaffinity.net, inkbunny.net, weibo.com, bsky.app, catbox.moe"_s;
+
+    // "example.com" matches it and its sub-domains; "example.*" also matches
+    // any domain ending (example.net, cdn.example.co.uk).
+    bool hostMatches(const QString &host, QString site)
+    {
+        site = site.trimmed().toLower();
+        if (site.isEmpty())
+            return false;
+        if (site.endsWith(u".*"))
+        {
+            // The name's labels, followed by at least one more label.
+            const QStringList name = site.chopped(2).split(u'.');
+            const QStringList labels = host.split(u'.');
+            for (qsizetype i = 0; (i + name.size()) < labels.size(); ++i)
+            {
+                if (labels.mid(i, name.size()) == name)
+                    return true;
+            }
+            return false;
+        }
+        return (host == site) || host.endsWith(u'.' + site);
+    }
 }
 
 Download::GalleryDlOptions Download::GalleryDlEngine::options() const
@@ -164,7 +199,9 @@ Download::GalleryDlOptions Download::GalleryDlEngine::options() const
     o.autoRetries = m_autoRetries.get(3);
     o.sleepSeconds = m_sleepSeconds.get(0);
     o.ugoiraFormat = m_ugoiraFormat.get();
-    o.preferredSites = m_preferredSites.get(defaultPreferredSites());
+    o.preferredSites = m_preferredSites.get();
+    if (o.preferredSites.simplified() == OLD_DEFAULT_SITES.simplified())
+        o.preferredSites.clear(); // migrate: the defaults are built in now
     o.extraArguments = m_extraArguments.get();
     return o;
 }
@@ -371,10 +408,11 @@ bool Download::GalleryDlEngine::prefersUrl(const QUrl &url) const
     const QString host = url.host().toLower();
     if (host.isEmpty())
         return false;
-    for (QString site : options().preferredSites.split(u',', Qt::SkipEmptyParts))
+
+    const QString sites = defaultPreferredSites() + u',' + options().preferredSites;
+    for (const QString &site : sites.split(u',', Qt::SkipEmptyParts))
     {
-        site = site.trimmed().toLower();
-        if (!site.isEmpty() && ((host == site) || host.endsWith(u'.' + site)))
+        if (hostMatches(host, site))
             return true;
     }
     return false;

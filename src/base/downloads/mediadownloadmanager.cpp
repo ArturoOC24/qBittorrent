@@ -235,6 +235,22 @@ void Download::MediaDownloadManager::removeDownload(MediaDownload *download, con
     startNextQueued();
 }
 
+bool Download::MediaDownloadManager::switchEngine(MediaDownload *download, const EngineType type)
+{
+    if (!m_downloads.contains(download) || (download->engine() == type))
+        return false;
+
+    download->stop();
+    if (!download->setEngine(engine(type)))
+        return false;
+
+    // The download changes tab: the per-engine lists are rebuilt.
+    emit queueChanged();
+    scheduleStore();
+    startDownload(download);
+    return true;
+}
+
 void Download::MediaDownloadManager::startDownload(MediaDownload *download, const bool force)
 {
     if (!download->canStart())

@@ -89,6 +89,8 @@ namespace Download
         MediaDownload *addDownload(const AddDownloadParams &params);
         MediaDownload *addDownload(const QString &url);
         void removeDownload(MediaDownload *download, bool deleteFiles = false);
+        // Moves a download to another engine (and tab), restarting it there.
+        bool switchEngine(MediaDownload *download, EngineType engine);
 
         // Starts a download, or queues it when the simultaneous limit is
         // reached; `force` ignores the limit (like "Force Start" for torrents).
