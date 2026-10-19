@@ -28,6 +28,8 @@
 
 #include "gallerydlengine.h"
 
+#include <algorithm>
+
 #include <QDateTime>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -136,6 +138,7 @@ Download::GalleryDlEngine::GalleryDlEngine(const SharedEngineSettings *shared, P
     , m_filenameFormat {SETTINGS_KEY(u"FilenameFormat"_s)}
     , m_useArchive {SETTINGS_KEY(u"UseArchive"_s)}
     , m_retries {SETTINGS_KEY(u"Retries"_s)}
+    , m_autoRetries {SETTINGS_KEY(u"AutoRetries"_s)}
     , m_sleepSeconds {SETTINGS_KEY(u"SleepSeconds"_s)}
     , m_ugoiraFormat {SETTINGS_KEY(u"UgoiraFormat"_s)}
     , m_preferredSites {SETTINGS_KEY(u"PreferredSites"_s)}
@@ -158,6 +161,7 @@ Download::GalleryDlOptions Download::GalleryDlEngine::options() const
     o.filenameFormat = m_filenameFormat.get();
     o.useArchive = m_useArchive.get(true);
     o.retries = m_retries.get(4);
+    o.autoRetries = m_autoRetries.get(3);
     o.sleepSeconds = m_sleepSeconds.get(0);
     o.ugoiraFormat = m_ugoiraFormat.get();
     o.preferredSites = m_preferredSites.get(defaultPreferredSites());
@@ -171,6 +175,7 @@ void Download::GalleryDlEngine::setOptions(const GalleryDlOptions &o)
     m_filenameFormat = o.filenameFormat;
     m_useArchive = o.useArchive;
     m_retries = o.retries;
+    m_autoRetries = o.autoRetries;
     m_sleepSeconds = o.sleepSeconds;
     m_ugoiraFormat = o.ugoiraFormat;
     m_preferredSites = o.preferredSites;
@@ -232,6 +237,9 @@ QStringList Download::GalleryDlEngine::downloadArguments(const MediaDownloadPara
     const GalleryDlOptions o = options();
 
     QStringList args {u"--no-colors"_s, u"--no-input"_s};
+    // Keep partial files (.part) so an interrupted file continues where it
+    // stopped on the next run instead of starting over.
+    args << u"-o"_s << u"downloader.part=true"_s;
     // gallery-dl creates its own sub-folders (site/gallery) under the base folder.
     args << u"-d"_s << (params.tempPath.isEmpty() ? params.savePath : params.tempPath).toString();
     args << u"--Print"_s << (u"after:"_s + FILE_MARKER + u"{_path}"_s);
@@ -370,6 +378,17 @@ bool Download::GalleryDlEngine::prefersUrl(const QUrl &url) const
             return true;
     }
     return false;
+}
+
+bool Download::GalleryDlEngine::isFailedFileLine(const QString &line) const
+{
+    // "[download][error] Failed to download <file>"
+    return line.contains(u"][error] Failed to download"_s);
+}
+
+int Download::GalleryDlEngine::autoRetryAttempts() const
+{
+    return std::max(0, m_autoRetries.get(3));
 }
 
 bool Download::GalleryDlEngine::movesCompletedFiles() const

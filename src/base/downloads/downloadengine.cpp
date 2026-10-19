@@ -43,6 +43,17 @@ bool Download::Engine::isAvailable() const
     return !command().isEmpty();
 }
 
+bool Download::Engine::isFailedFileLine(const QString &line) const
+{
+    Q_UNUSED(line);
+    return false;
+}
+
+int Download::Engine::autoRetryAttempts() const
+{
+    return 0;
+}
+
 QStringList Download::Engine::versionArguments() const
 {
     return {u"--version"_s};

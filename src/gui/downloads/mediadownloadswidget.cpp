@@ -234,16 +234,32 @@ void MediaDownloadsWidget::showContextMenu(const QPoint &pos)
     }
     if (anyActive)
         menu->addAction(theme->getIcon(u"torrent-stop"_s, u"media-playback-pause"_s), tr("Sto&p"), this, &MediaDownloadsWidget::stopSelected);
+    // Resumes interrupted or failed files: partial files continue, finished
+    // files are skipped (unlike "Restart download").
+    const bool anyIncomplete = std::ranges::any_of(selection, [](const Download::MediaDownload *d)
+    {
+        return (d->state() == Download::DownloadState::Errored) || (d->failedFiles() > 0)
+            || ((d->state() == Download::DownloadState::Stopped) && (d->progress() > 0));
+    });
+    if (anyIncomplete)
+    {
+        menu->addAction(theme->getIcon(u"view-refresh"_s), tr("Retry &incomplete files"), this, [alive]
+        {
+            DownloadActions::start(alive(), true);
+        });
+    }
     menu->addAction(theme->getIcon(u"reannounce"_s, u"view-refresh"_s), tr("Reload &formats and info"), this, [alive]
     {
         for (Download::MediaDownload *download : alive())
             download->refreshInfo();
     });
-    menu->addAction(theme->getIcon(u"force-recheck"_s, u"view-refresh"_s), tr("Re&start download"), this, [alive]
+    QAction *restartAction = menu->addAction(theme->getIcon(u"force-recheck"_s, u"view-refresh"_s), tr("Re&start download"), this, [alive]
     {
         for (Download::MediaDownload *download : alive())
             download->restart();
     });
+    restartAction->setToolTip(tr("Discard what was downloaded and start from scratch"));
+    menu->setToolTipsVisible(true);
 
     menu->addSeparator();
     menu->addAction(theme->getIcon(u"list-remove"_s), tr("&Remove"), this, [this] { removeSelected(false); });

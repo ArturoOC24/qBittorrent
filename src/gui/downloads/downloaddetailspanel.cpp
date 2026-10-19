@@ -348,6 +348,8 @@ void DownloadDetailsPanel::showMedia(const Download::MediaDownload *d)
     };
     if (d->fileCount() > 0)
         transfer.append({tr("Files"), u"%1/%2"_s.arg(d->filesDone()).arg(d->fileCount())});
+    if (d->failedFiles() > 0)
+        transfer.append({tr("Failed files"), QString::number(d->failedFiles())});
 
     // What was (or is being) downloaded.
     Fields format;

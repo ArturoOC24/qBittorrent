@@ -115,6 +115,12 @@ namespace Download
         // yt-dlp moves finished files from the incomplete to the save folder
         // itself; for other engines MediaDownload does it.
         virtual bool movesCompletedFiles() const = 0;
+        // Whether a line of standard error reports a file that could not be
+        // downloaded (the run goes on with the next file).
+        virtual bool isFailedFileLine(const QString &line) const;
+        // How many times a run that left files incomplete is repeated
+        // automatically; repeated runs resume partial files and skip done ones.
+        virtual int autoRetryAttempts() const;
 
         virtual QStringList versionArguments() const;
         // Empty when the program cannot update itself.

@@ -35,6 +35,8 @@
 
 #include "downloadtypes.h"
 
+class QTimer;
+
 namespace Download
 {
     class Engine;
@@ -67,6 +69,7 @@ namespace Download
         int eta() const;                 // seconds, -1 if unknown
         int filesDone() const;
         int fileCount() const;           // -1 if unknown or single file
+        int failedFiles() const;         // files the last run could not download
         QString errorMessage() const;
         Path savePath() const;
         Path contentPath() const;        // folder with this download's files, may be empty
@@ -90,7 +93,9 @@ namespace Download
         // Moves the finished download's folder under `newSavePath`. Fails while it is running.
         bool setLocation(const Path &newSavePath);
 
-        void start();     // starts or resumes (engines continue partial files)
+        // Starts or resumes: engines continue partial files and skip finished
+        // ones, so this also retries the files a previous run left incomplete.
+        void start();
         void restart();   // discards previous files and downloads again
         void stop();
         void enqueue();   // waits for a free slot (simultaneous downloads limit)
@@ -112,6 +117,7 @@ namespace Download
 
     private:
         void setState(DownloadState state);
+        void startRun();
         void appendLog(const QString &line);
         void onOutputLine(const QString &line);
         void onErrorLine(const QString &line);
@@ -125,6 +131,9 @@ namespace Download
         std::unique_ptr<EngineSession> m_session;
         MediaProbe *m_probe = nullptr;
         bool m_restart = false;
+        int m_failedFiles = 0;
+        int m_autoRetryRound = 0;
+        QTimer *m_retryTimer = nullptr;
 
         DownloadState m_state = DownloadState::Queued;
         TransferStats m_stats;

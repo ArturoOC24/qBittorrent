@@ -60,6 +60,7 @@ private:
     QLineEdit *m_filenameEdit = nullptr;
     QCheckBox *m_useArchive = nullptr;
     QSpinBox *m_retriesSpin = nullptr;
+    QSpinBox *m_autoRetriesSpin = nullptr;
     QDoubleSpinBox *m_sleepSpin = nullptr;
     QComboBox *m_ugoiraCombo = nullptr;
     QPlainTextEdit *m_sitesEdit = nullptr;

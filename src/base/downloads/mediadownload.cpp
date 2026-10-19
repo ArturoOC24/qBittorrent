@@ -31,6 +31,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QTimer>
 
 #include "base/utils/fs.h"
 #include "downloadengine.h"
@@ -87,6 +88,12 @@ Download::MediaDownload::MediaDownload(MediaDownloadParams params, const Engine 
         m_params.addedOn = QDateTime::currentDateTime();
     m_stats.fileCount = m_params.info.value(u"fileCount"_s).toInt(-1);
 
+    // Automatic retries of runs that left files incomplete wait a little first.
+    m_retryTimer = new QTimer(this);
+    m_retryTimer->setSingleShot(true);
+    m_retryTimer->setInterval(5000);
+    connect(m_retryTimer, &QTimer::timeout, this, &MediaDownload::startRun);
+
     connect(m_process, &EngineProcess::outputLine, this, &MediaDownload::onOutputLine);
     connect(m_process, &EngineProcess::errorLine, this, &MediaDownload::onErrorLine);
     connect(m_process, &EngineProcess::finished, this, &MediaDownload::onProcessFinished);
@@ -114,6 +121,7 @@ qint64 Download::MediaDownload::downloadSpeed() const { return m_stats.downloadS
 int Download::MediaDownload::eta() const { return m_stats.eta; }
 int Download::MediaDownload::filesDone() const { return m_stats.filesDone; }
 int Download::MediaDownload::fileCount() const { return m_stats.fileCount; }
+int Download::MediaDownload::failedFiles() const { return m_failedFiles; }
 QString Download::MediaDownload::errorMessage() const { return m_errorMessage; }
 Path Download::MediaDownload::savePath() const { return m_params.savePath; }
 Path Download::MediaDownload::contentPath() const { return m_params.contentPath; }
@@ -198,6 +206,14 @@ void Download::MediaDownload::appendLog(const QString &line)
 
 void Download::MediaDownload::start()
 {
+    // A start by the user gets a fresh set of automatic retries.
+    m_autoRetryRound = 0;
+    m_retryTimer->stop();
+    startRun();
+}
+
+void Download::MediaDownload::startRun()
+{
     if (m_process->isRunning() || !m_engine)
         return;
 
@@ -215,6 +231,7 @@ void Download::MediaDownload::start()
     m_stats.fileCount = fileCount;
     m_session = m_engine->createSession();
     m_errorMessage.clear();
+    m_failedFiles = 0;
     appendLog(u"--- "_s + QDateTime::currentDateTime().toString(Qt::ISODate) + u' ' + engineName());
     m_process->start(command, m_engine->downloadArguments(m_params, m_restart));
     m_restart = false;
@@ -232,6 +249,7 @@ void Download::MediaDownload::restart()
 
 void Download::MediaDownload::stop()
 {
+    m_retryTimer->stop();
     m_process->terminate();
     m_stats.downloadSpeed = 0;
     m_stats.eta = -1;
@@ -386,6 +404,8 @@ void Download::MediaDownload::onOutputLine(const QString &line)
 void Download::MediaDownload::onErrorLine(const QString &line)
 {
     appendLog(line);
+    if (m_engine->isFailedFileLine(line))
+        ++m_failedFiles;
     if (const QString error = m_engine->errorFromLine(line); !error.isEmpty())
         m_errorMessage = error;
 }
@@ -417,7 +437,7 @@ void Download::MediaDownload::onProcessFinished(const int exitCode)
     // gallery-dl uses exit-code bits for partial failures; a run that produced
     // files without reporting an error counts as done.
     const bool producedFiles = (m_params.engine == EngineType::GalleryDl) && (m_stats.filesDone > 0) && m_errorMessage.isEmpty();
-    if ((exitCode == 0) || producedFiles)
+    if (((exitCode == 0) || producedFiles) && (m_failedFiles == 0))
     {
         setState(DownloadState::Moving);
         moveToSaveFolder();
@@ -430,13 +450,29 @@ void Download::MediaDownload::onProcessFinished(const int exitCode)
         m_params.completedOn = QDateTime::currentDateTime();
         m_errorMessage.clear();
         m_state = DownloadState::Completed;
+        emit updated(this);
+        emit finished(this);
+        return;
     }
-    else
+
+    // Some files could not be downloaded: run again, which resumes partial
+    // files and skips the finished ones, a few times before giving up.
+    if ((m_failedFiles > 0) && (m_autoRetryRound < m_engine->autoRetryAttempts()))
     {
-        if (m_errorMessage.isEmpty())
-            m_errorMessage = tr("%1 exited with code %2").arg(engineName()).arg(exitCode);
-        m_state = DownloadState::Errored;
+        ++m_autoRetryRound;
+        appendLog(tr("%n file(s) could not be downloaded. Retrying the incomplete files (attempt %1 of %2)...", nullptr, m_failedFiles)
+            .arg(m_autoRetryRound).arg(m_engine->autoRetryAttempts()));
+        m_stats.eta = -1;
+        m_retryTimer->start();
+        emit updated(this);
+        return;
     }
+
+    if (m_failedFiles > 0)
+        m_errorMessage = tr("%n file(s) could not be downloaded. Start the download again to retry them; finished files are kept.", nullptr, m_failedFiles);
+    else if (m_errorMessage.isEmpty())
+        m_errorMessage = tr("%1 exited with code %2").arg(engineName()).arg(exitCode);
+    m_state = DownloadState::Errored;
     emit updated(this);
     emit finished(this);
 }

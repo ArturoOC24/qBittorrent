@@ -83,7 +83,15 @@ GalleryDlOptionsPage::GalleryDlOptionsPage(QWidget *parent)
     m_retriesSpin = new QSpinBox(this);
     m_retriesSpin->setRange(-1, 100);
     m_retriesSpin->setSpecialValueText(tr("Infinite"));
-    downloads->addRow(tr("Retries:"), m_retriesSpin);
+    m_retriesSpin->setToolTip(tr("Attempts per file when a connection fails (gallery-dl -R)."));
+    downloads->addRow(tr("Retries per file:"), m_retriesSpin);
+    m_autoRetriesSpin = new QSpinBox(this);
+    m_autoRetriesSpin->setRange(0, 20);
+    m_autoRetriesSpin->setSpecialValueText(tr("Never"));
+    m_autoRetriesSpin->setSuffix(tr(" times"));
+    m_autoRetriesSpin->setToolTip(tr("When some files fail, run the download again this many times. "
+        "Partial files continue where they stopped and finished files are skipped."));
+    downloads->addRow(tr("Retry incomplete files automatically:"), m_autoRetriesSpin);
     m_sleepSpin = new QDoubleSpinBox(this);
     m_sleepSpin->setRange(0, 600);
     m_sleepSpin->setDecimals(1);
@@ -124,6 +132,7 @@ GalleryDlOptionsPage::GalleryDlOptionsPage(QWidget *parent)
     connect(m_filenameEdit, &QLineEdit::textChanged, this, &GalleryDlOptionsPage::settingsChanged);
     connect(m_useArchive, &QCheckBox::toggled, this, &GalleryDlOptionsPage::settingsChanged);
     connect(m_retriesSpin, &QSpinBox::valueChanged, this, &GalleryDlOptionsPage::settingsChanged);
+    connect(m_autoRetriesSpin, &QSpinBox::valueChanged, this, &GalleryDlOptionsPage::settingsChanged);
     connect(m_sleepSpin, &QDoubleSpinBox::valueChanged, this, &GalleryDlOptionsPage::settingsChanged);
     connect(m_ugoiraCombo, &QComboBox::currentIndexChanged, this, &GalleryDlOptionsPage::settingsChanged);
     connect(m_sitesEdit, &QPlainTextEdit::textChanged, this, &GalleryDlOptionsPage::settingsChanged);
@@ -141,6 +150,7 @@ void GalleryDlOptionsPage::load()
     m_filenameEdit->setText(o.filenameFormat);
     m_useArchive->setChecked(o.useArchive);
     m_retriesSpin->setValue(o.retries);
+    m_autoRetriesSpin->setValue(o.autoRetries);
     m_sleepSpin->setValue(o.sleepSeconds);
     m_ugoiraCombo->setCurrentIndex(std::max(0, m_ugoiraCombo->findData(o.ugoiraFormat)));
     m_sitesEdit->setPlainText(o.preferredSites);
@@ -158,6 +168,7 @@ void GalleryDlOptionsPage::save() const
     o.filenameFormat = m_filenameEdit->text().trimmed();
     o.useArchive = m_useArchive->isChecked();
     o.retries = m_retriesSpin->value();
+    o.autoRetries = m_autoRetriesSpin->value();
     o.sleepSeconds = m_sleepSpin->value();
     o.ugoiraFormat = m_ugoiraCombo->currentData().toString();
     o.preferredSites = m_sitesEdit->toPlainText().simplified();

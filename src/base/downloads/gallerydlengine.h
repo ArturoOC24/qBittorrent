@@ -41,7 +41,8 @@ namespace Download
         Path executable;          // empty = PATH (gallery-dl, or "python -m gallery_dl")
         QString filenameFormat;   // -f; empty = gallery-dl default
         bool useArchive = true;   // --download-archive: skip files downloaded before
-        int retries = 4;
+        int retries = 4;          // HTTP retries per file (-R)
+        int autoRetries = 3;      // repeat the run this many times when files failed
         double sleepSeconds = 0;  // --sleep between files
         QString ugoiraFormat;     // --ugoira (Pixiv animations); empty = keep original
         QString preferredSites;   // comma-separated domains routed to gallery-dl
@@ -67,6 +68,8 @@ namespace Download
         QString errorFromLine(const QString &line) const override;
         bool prefersUrl(const QUrl &url) const override;
         bool movesCompletedFiles() const override;
+        bool isFailedFileLine(const QString &line) const override;
+        int autoRetryAttempts() const override;
         QStringList updateArguments() const override;
 
         static QString defaultPreferredSites();
@@ -81,6 +84,7 @@ namespace Download
         SettingValue<QString> m_filenameFormat;
         SettingValue<bool> m_useArchive;
         SettingValue<int> m_retries;
+        SettingValue<int> m_autoRetries;
         SettingValue<double> m_sleepSeconds;
         SettingValue<QString> m_ugoiraFormat;
         SettingValue<QString> m_preferredSites;
