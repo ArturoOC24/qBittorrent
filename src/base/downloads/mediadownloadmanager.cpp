@@ -50,6 +50,21 @@ namespace
     const qint64 MAX_STATE_FILE_SIZE = 64 * 1024 * 1024;
     const int STORE_DELAY_MS = 1500;
 
+    // The site a link belongs to, ignoring sub-domains and the domain ending:
+    // "www.youtube.com" -> "youtube", "bunkr.cr" and "bunkr.si" -> "bunkr",
+    // "news.bbc.co.uk" -> "bbc".
+    QString siteOf(const QString &url)
+    {
+        QStringList labels = QUrl(url).host().toLower().split(u'.', Qt::SkipEmptyParts);
+        if (labels.size() < 2)
+            return labels.value(0);
+        labels.removeLast(); // domain ending
+        static const QStringList secondLevel {u"co"_s, u"com"_s, u"net"_s, u"org"_s, u"ac"_s, u"gov"_s, u"edu"_s};
+        if ((labels.size() >= 2) && secondLevel.contains(labels.last()))
+            labels.removeLast();
+        return labels.last();
+    }
+
     Path stateFilePath()
     {
         return specialFolderLocation(SpecialFolder::Data) / Path(u"media_downloads.json"_s);
@@ -80,6 +95,7 @@ Download::MediaDownloadManager::MediaDownloadManager()
     , m_downloadFolderOverride {SETTINGS_KEY(u"DownloadFolder"_s)}
     , m_tempFolderOverride {SETTINGS_KEY(u"TempFolder"_s)}
     , m_maxActiveDownloads {SETTINGS_KEY(u"MaxActiveDownloads"_s)}
+    , m_maxActivePerSite {SETTINGS_KEY(u"MaxActivePerSite"_s)}
     , m_rateLimitKiB {SETTINGS_KEY(u"RateLimitKiB"_s)}
     , m_cookiesFromBrowser {SETTINGS_KEY(u"CookiesFromBrowser"_s)}
     , m_useCookiesFile {SETTINGS_KEY(u"UseCookiesFile"_s)}
@@ -256,8 +272,7 @@ void Download::MediaDownloadManager::startDownload(MediaDownload *download, cons
     if (!download->canStart())
         return;
 
-    const int limit = m_maxActiveDownloads.get(3);
-    if (!force && (limit > 0) && (activeCount() >= limit))
+    if (!force && !hasFreeSlot(download))
         download->enqueue();
     else
         download->start();
@@ -354,24 +369,46 @@ int Download::MediaDownloadManager::activeCount() const
     return count;
 }
 
+bool Download::MediaDownloadManager::hasFreeSlot(const MediaDownload *download) const
+{
+    const int globalLimit = m_maxActiveDownloads.get(3);
+    if ((globalLimit > 0) && (activeCount() >= globalLimit))
+        return false;
+
+    const int siteLimit = m_maxActivePerSite.get(1);
+    if (siteLimit <= 0)
+        return true;
+
+    const QString site = siteOf(download->url());
+    int sameSite = 0;
+    for (const MediaDownload *other : m_downloads)
+    {
+        if ((other != download) && other->isActive() && (siteOf(other->url()) == site))
+            ++sameSite;
+    }
+    return sameSite < siteLimit;
+}
+
 void Download::MediaDownloadManager::startNextQueued()
 {
     if (m_shuttingDown)
         return;
 
-    const int limit = m_maxActiveDownloads.get(3);
+    // In queue order; a download whose site is busy waits without blocking
+    // the ones from other sites behind it.
     for (MediaDownload *download : asConst(m_downloads))
     {
-        if ((limit > 0) && (activeCount() >= limit))
+        const int globalLimit = m_maxActiveDownloads.get(3);
+        if ((globalLimit > 0) && (activeCount() >= globalLimit))
             return;
-        if (download->state() == DownloadState::Queued)
+        if ((download->state() == DownloadState::Queued) && hasFreeSlot(download))
             download->start();
     }
 }
 
 bool Download::MediaDownloadManager::isQueueingEnabled() const
 {
-    return m_maxActiveDownloads.get(3) > 0;
+    return (m_maxActiveDownloads.get(3) > 0) || (m_maxActivePerSite.get(1) > 0);
 }
 
 void Download::MediaDownloadManager::invalidateQueuePositions()
@@ -447,6 +484,7 @@ Download::MediaDownloadOptions Download::MediaDownloadManager::options() const
 {
     MediaDownloadOptions o;
     o.maxActiveDownloads = m_maxActiveDownloads.get(3);
+    o.maxActivePerSite = m_maxActivePerSite.get(1);
     o.rateLimitKiB = m_rateLimitKiB.get(0);
     o.cookiesFromBrowser = m_cookiesFromBrowser.get();
     o.useCookiesFile = m_useCookiesFile.get(true);
@@ -459,6 +497,7 @@ Download::MediaDownloadOptions Download::MediaDownloadManager::options() const
 void Download::MediaDownloadManager::setOptions(const MediaDownloadOptions &o)
 {
     m_maxActiveDownloads = o.maxActiveDownloads;
+    m_maxActivePerSite = o.maxActivePerSite;
     m_rateLimitKiB = o.rateLimitKiB;
     m_cookiesFromBrowser = o.cookiesFromBrowser;
     m_useCookiesFile = o.useCookiesFile;
