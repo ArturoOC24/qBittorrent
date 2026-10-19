@@ -51,7 +51,6 @@ namespace Download
     struct MediaDownloadOptions
     {
         int maxActiveDownloads = 3;    // all media downloads together, 0 = unlimited
-        int maxActivePerSite = 1;      // downloads from the same site at once, 0 = unlimited
         int rateLimitKiB = 0;          // per download, 0 = unlimited
         QString cookiesFromBrowser;    // empty = none
         bool useCookiesFile = true;    // use the captured/imported cookies.txt when present
@@ -169,7 +168,6 @@ namespace Download
         SettingValue<Path> m_downloadFolderOverride;
         SettingValue<Path> m_tempFolderOverride;
         SettingValue<int> m_maxActiveDownloads;
-        SettingValue<int> m_maxActivePerSite;
         SettingValue<int> m_rateLimitKiB;
         SettingValue<QString> m_cookiesFromBrowser;
         SettingValue<bool> m_useCookiesFile;

@@ -130,6 +130,10 @@ namespace Download
         // How many times a run that left files incomplete is repeated
         // automatically; repeated runs resume partial files and skip done ones.
         virtual int autoRetryAttempts() const;
+        // Simultaneous downloads of this engine, and from one site with this
+        // engine (0 = no limit besides the global one).
+        virtual int maxActiveDownloads() const = 0;
+        virtual int maxActivePerSite() const = 0;
 
         virtual QStringList versionArguments() const;
         // Empty when the program cannot update itself.

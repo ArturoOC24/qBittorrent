@@ -95,7 +95,6 @@ Download::MediaDownloadManager::MediaDownloadManager()
     , m_downloadFolderOverride {SETTINGS_KEY(u"DownloadFolder"_s)}
     , m_tempFolderOverride {SETTINGS_KEY(u"TempFolder"_s)}
     , m_maxActiveDownloads {SETTINGS_KEY(u"MaxActiveDownloads"_s)}
-    , m_maxActivePerSite {SETTINGS_KEY(u"MaxActivePerSite"_s)}
     , m_rateLimitKiB {SETTINGS_KEY(u"RateLimitKiB"_s)}
     , m_cookiesFromBrowser {SETTINGS_KEY(u"CookiesFromBrowser"_s)}
     , m_useCookiesFile {SETTINGS_KEY(u"UseCookiesFile"_s)}
@@ -375,18 +374,25 @@ bool Download::MediaDownloadManager::hasFreeSlot(const MediaDownload *download) 
     if ((globalLimit > 0) && (activeCount() >= globalLimit))
         return false;
 
-    const int siteLimit = m_maxActivePerSite.get(1);
-    if (siteLimit <= 0)
+    // Limits of the download's engine: in total and per site.
+    const Engine *downloadEngine = engine(download->engine());
+    const int engineLimit = downloadEngine->maxActiveDownloads();
+    const int siteLimit = downloadEngine->maxActivePerSite();
+    if ((engineLimit <= 0) && (siteLimit <= 0))
         return true;
 
     const QString site = siteOf(download->url());
+    int sameEngine = 0;
     int sameSite = 0;
     for (const MediaDownload *other : m_downloads)
     {
-        if ((other != download) && other->isActive() && (siteOf(other->url()) == site))
+        if ((other == download) || !other->isActive() || (other->engine() != download->engine()))
+            continue;
+        ++sameEngine;
+        if (siteOf(other->url()) == site)
             ++sameSite;
     }
-    return sameSite < siteLimit;
+    return ((engineLimit <= 0) || (sameEngine < engineLimit)) && ((siteLimit <= 0) || (sameSite < siteLimit));
 }
 
 void Download::MediaDownloadManager::startNextQueued()
@@ -408,7 +414,9 @@ void Download::MediaDownloadManager::startNextQueued()
 
 bool Download::MediaDownloadManager::isQueueingEnabled() const
 {
-    return (m_maxActiveDownloads.get(3) > 0) || (m_maxActivePerSite.get(1) > 0);
+    return (m_maxActiveDownloads.get(3) > 0)
+        || (m_ytDlp->maxActiveDownloads() > 0) || (m_ytDlp->maxActivePerSite() > 0)
+        || (m_galleryDl->maxActiveDownloads() > 0) || (m_galleryDl->maxActivePerSite() > 0);
 }
 
 void Download::MediaDownloadManager::invalidateQueuePositions()
@@ -484,7 +492,6 @@ Download::MediaDownloadOptions Download::MediaDownloadManager::options() const
 {
     MediaDownloadOptions o;
     o.maxActiveDownloads = m_maxActiveDownloads.get(3);
-    o.maxActivePerSite = m_maxActivePerSite.get(1);
     o.rateLimitKiB = m_rateLimitKiB.get(0);
     o.cookiesFromBrowser = m_cookiesFromBrowser.get();
     o.useCookiesFile = m_useCookiesFile.get(true);
@@ -497,7 +504,6 @@ Download::MediaDownloadOptions Download::MediaDownloadManager::options() const
 void Download::MediaDownloadManager::setOptions(const MediaDownloadOptions &o)
 {
     m_maxActiveDownloads = o.maxActiveDownloads;
-    m_maxActivePerSite = o.maxActivePerSite;
     m_rateLimitKiB = o.rateLimitKiB;
     m_cookiesFromBrowser = o.cookiesFromBrowser;
     m_useCookiesFile = o.useCookiesFile;

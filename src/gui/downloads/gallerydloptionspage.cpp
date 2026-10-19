@@ -73,6 +73,19 @@ GalleryDlOptionsPage::GalleryDlOptionsPage(QWidget *parent)
     }, this);
     engine->addRow(tr("Status:"), m_engineStatus);
 
+    // --- Queue
+    QFormLayout *queue = OptionsPageHelpers::addGroup(this, mainLayout, tr("Queue"));
+    m_maxActiveSpin = new QSpinBox(this);
+    m_maxActiveSpin->setRange(0, 50);
+    m_maxActiveSpin->setSpecialValueText(tr("Only the global limit"));
+    m_maxActiveSpin->setToolTip(tr("The limit for all engines together is on the yt-dlp page."));
+    queue->addRow(tr("Maximum simultaneous gallery-dl downloads:"), m_maxActiveSpin);
+    m_maxPerSiteSpin = new QSpinBox(this);
+    m_maxPerSiteSpin->setRange(0, 50);
+    m_maxPerSiteSpin->setSpecialValueText(tr("Unlimited"));
+    m_maxPerSiteSpin->setToolTip(tr("Downloads from the same site (e.g. two albums of the same site) wait for each other beyond this number; other sites are not held up."));
+    queue->addRow(tr("Maximum simultaneous downloads per site:"), m_maxPerSiteSpin);
+
     // --- Downloads
     QFormLayout *downloads = OptionsPageHelpers::addGroup(this, mainLayout, tr("Downloads"));
     m_filenameEdit = new QLineEdit(this);
@@ -134,6 +147,8 @@ GalleryDlOptionsPage::GalleryDlOptionsPage(QWidget *parent)
     connect(m_useArchive, &QCheckBox::toggled, this, &GalleryDlOptionsPage::settingsChanged);
     connect(m_retriesSpin, &QSpinBox::valueChanged, this, &GalleryDlOptionsPage::settingsChanged);
     connect(m_autoRetriesSpin, &QSpinBox::valueChanged, this, &GalleryDlOptionsPage::settingsChanged);
+    connect(m_maxActiveSpin, &QSpinBox::valueChanged, this, &GalleryDlOptionsPage::settingsChanged);
+    connect(m_maxPerSiteSpin, &QSpinBox::valueChanged, this, &GalleryDlOptionsPage::settingsChanged);
     connect(m_sleepSpin, &QDoubleSpinBox::valueChanged, this, &GalleryDlOptionsPage::settingsChanged);
     connect(m_ugoiraCombo, &QComboBox::currentIndexChanged, this, &GalleryDlOptionsPage::settingsChanged);
     connect(m_sitesEdit, &QPlainTextEdit::textChanged, this, &GalleryDlOptionsPage::settingsChanged);
@@ -152,6 +167,8 @@ void GalleryDlOptionsPage::load()
     m_useArchive->setChecked(o.useArchive);
     m_retriesSpin->setValue(o.retries);
     m_autoRetriesSpin->setValue(o.autoRetries);
+    m_maxActiveSpin->setValue(o.maxActiveDownloads);
+    m_maxPerSiteSpin->setValue(o.maxActivePerSite);
     m_sleepSpin->setValue(o.sleepSeconds);
     m_ugoiraCombo->setCurrentIndex(std::max(0, m_ugoiraCombo->findData(o.ugoiraFormat)));
     m_sitesEdit->setPlainText(o.preferredSites);
@@ -170,6 +187,8 @@ void GalleryDlOptionsPage::save() const
     o.useArchive = m_useArchive->isChecked();
     o.retries = m_retriesSpin->value();
     o.autoRetries = m_autoRetriesSpin->value();
+    o.maxActiveDownloads = m_maxActiveSpin->value();
+    o.maxActivePerSite = m_maxPerSiteSpin->value();
     o.sleepSeconds = m_sleepSpin->value();
     o.ugoiraFormat = m_ugoiraCombo->currentData().toString();
     o.preferredSites = m_sitesEdit->toPlainText().simplified();

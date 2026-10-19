@@ -61,6 +61,8 @@ private:
     QCheckBox *m_useArchive = nullptr;
     QSpinBox *m_retriesSpin = nullptr;
     QSpinBox *m_autoRetriesSpin = nullptr;
+    QSpinBox *m_maxActiveSpin = nullptr;
+    QSpinBox *m_maxPerSiteSpin = nullptr;
     QDoubleSpinBox *m_sleepSpin = nullptr;
     QComboBox *m_ugoiraCombo = nullptr;
     QPlainTextEdit *m_sitesEdit = nullptr;

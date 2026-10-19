@@ -38,6 +38,8 @@ namespace Download
     // User options for yt-dlp (Options dialog, "yt-dlp" page).
     struct YtDlpOptions
     {
+        int maxActiveDownloads = 0;   // downloads of this engine at once, 0 = only the global limit
+        int maxActivePerSite = 0;     // from one site at once, 0 = unlimited
         Path executable;               // empty = PATH
         Path ffmpegPath;               // empty = PATH
         QString defaultFormat;         // -f selector; empty = yt-dlp default
@@ -78,6 +80,8 @@ namespace Download
         bool prefersUrl(const QUrl &url) const override;
         bool movesCompletedFiles() const override;
         QStringList updateArguments() const override;
+        int maxActiveDownloads() const override;
+        int maxActivePerSite() const override;
 
         // Keys kept from yt-dlp's info dict / format entries.
         static const QStringList &infoKeys();
@@ -104,5 +108,7 @@ namespace Download
         SettingValue<bool> m_sponsorBlock;
         SettingValue<int> m_concurrentFragments;
         SettingValue<QString> m_extraArguments;
+        SettingValue<int> m_maxActiveDownloads;
+        SettingValue<int> m_maxActivePerSite;
     };
 }

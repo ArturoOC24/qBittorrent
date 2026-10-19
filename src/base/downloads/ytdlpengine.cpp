@@ -270,6 +270,8 @@ Download::YtDlpEngine::YtDlpEngine(const SharedEngineSettings *shared)
     , m_sponsorBlock {SETTINGS_KEY(u"SponsorBlock"_s)}
     , m_concurrentFragments {SETTINGS_KEY(u"ConcurrentFragments"_s)}
     , m_extraArguments {SETTINGS_KEY(u"ExtraArguments"_s)}
+    , m_maxActiveDownloads {SETTINGS_KEY(u"YtDlp/MaxActiveDownloads"_s)}
+    , m_maxActivePerSite {SETTINGS_KEY(u"YtDlp/MaxActivePerSite"_s)}
 {
 }
 
@@ -294,6 +296,8 @@ Download::YtDlpOptions Download::YtDlpEngine::options() const
     o.sponsorBlock = m_sponsorBlock.get(false);
     o.concurrentFragments = m_concurrentFragments.get(1);
     o.extraArguments = m_extraArguments.get();
+    o.maxActiveDownloads = m_maxActiveDownloads.get(0);
+    o.maxActivePerSite = m_maxActivePerSite.get(0);
     return o;
 }
 
@@ -317,6 +321,8 @@ void Download::YtDlpEngine::setOptions(const YtDlpOptions &o)
     m_sponsorBlock = o.sponsorBlock;
     m_concurrentFragments = o.concurrentFragments;
     m_extraArguments = o.extraArguments;
+    m_maxActiveDownloads = o.maxActiveDownloads;
+    m_maxActivePerSite = o.maxActivePerSite;
 }
 
 Download::EngineType Download::YtDlpEngine::type() const
@@ -496,4 +502,14 @@ bool Download::YtDlpEngine::movesCompletedFiles() const
 QStringList Download::YtDlpEngine::updateArguments() const
 {
     return {u"-U"_s};
+}
+
+int Download::YtDlpEngine::maxActiveDownloads() const
+{
+    return m_maxActiveDownloads.get(0);
+}
+
+int Download::YtDlpEngine::maxActivePerSite() const
+{
+    return m_maxActivePerSite.get(0);
 }

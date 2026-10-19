@@ -141,13 +141,20 @@ MediaDownloadOptionsPage::MediaDownloadOptionsPage(QWidget *parent)
     m_maxActiveSpin = new QSpinBox(this);
     m_maxActiveSpin->setRange(0, 50);
     m_maxActiveSpin->setSpecialValueText(tr("Unlimited"));
-    network->addRow(tr("Maximum simultaneous downloads:"), m_maxActiveSpin);
+    m_maxActiveSpin->setToolTip(tr("yt-dlp and gallery-dl downloads together. Each engine also has its own limits."));
+    network->addRow(tr("Maximum simultaneous downloads (all engines):"), m_maxActiveSpin);
+
+    // --- yt-dlp queue
+    QFormLayout *queue = OptionsPageHelpers::addGroup(this, mainLayout, tr("yt-dlp queue"));
+    m_engineMaxSpin = new QSpinBox(this);
+    m_engineMaxSpin->setRange(0, 50);
+    m_engineMaxSpin->setSpecialValueText(tr("Only the global limit"));
+    queue->addRow(tr("Maximum simultaneous yt-dlp downloads:"), m_engineMaxSpin);
     m_maxPerSiteSpin = new QSpinBox(this);
     m_maxPerSiteSpin->setRange(0, 50);
     m_maxPerSiteSpin->setSpecialValueText(tr("Unlimited"));
-    m_maxPerSiteSpin->setToolTip(tr("Downloads from the same site (e.g. two bunkr albums) wait for each other beyond this number. "
-        "Downloads from other sites are not held up."));
-    network->addRow(tr("Maximum simultaneous downloads per site:"), m_maxPerSiteSpin);
+    m_maxPerSiteSpin->setToolTip(tr("Downloads from the same site (e.g. two albums of the same site) wait for each other beyond this number; other sites are not held up."));
+    queue->addRow(tr("Maximum simultaneous yt-dlp downloads per site:"), m_maxPerSiteSpin);
     m_rateLimitSpin = new QSpinBox(this);
     m_rateLimitSpin->setRange(0, 10'000'000);
     m_rateLimitSpin->setSingleStep(100);
@@ -269,12 +276,14 @@ void MediaDownloadOptionsPage::load()
     m_embedChapters->setChecked(y.embedChapters);
     m_sponsorBlock->setChecked(y.sponsorBlock);
     m_fragmentsSpin->setValue(y.concurrentFragments);
+    m_engineMaxSpin->setValue(y.maxActiveDownloads);
+    m_maxPerSiteSpin->setValue(y.maxActivePerSite);
     m_extraArgsEdit->setText(y.extraArguments);
 
     const Download::MediaDownloadOptions o = manager->options();
     m_showAddDialog->setChecked(o.showAddDialog);
     m_maxActiveSpin->setValue(o.maxActiveDownloads);
-    m_maxPerSiteSpin->setValue(o.maxActivePerSite);
+
     m_rateLimitSpin->setValue(o.rateLimitKiB);
     m_watchClipboard->setChecked(o.watchClipboard);
     m_notifyOnCompletion->setChecked(o.notifyOnCompletion);
@@ -322,13 +331,15 @@ void MediaDownloadOptionsPage::save() const
     y.embedChapters = m_embedChapters->isChecked();
     y.sponsorBlock = m_sponsorBlock->isChecked();
     y.concurrentFragments = m_fragmentsSpin->value();
+    y.maxActiveDownloads = m_engineMaxSpin->value();
+    y.maxActivePerSite = m_maxPerSiteSpin->value();
     y.extraArguments = m_extraArgsEdit->text().trimmed();
     manager->ytDlp()->setOptions(y);
 
     Download::MediaDownloadOptions o = manager->options();
     o.showAddDialog = m_showAddDialog->isChecked();
     o.maxActiveDownloads = m_maxActiveSpin->value();
-    o.maxActivePerSite = m_maxPerSiteSpin->value();
+
     o.rateLimitKiB = m_rateLimitSpin->value();
     o.watchClipboard = m_watchClipboard->isChecked();
     o.notifyOnCompletion = m_notifyOnCompletion->isChecked();

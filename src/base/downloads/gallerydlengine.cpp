@@ -254,6 +254,8 @@ Download::GalleryDlEngine::GalleryDlEngine(const SharedEngineSettings *shared, P
     , m_ugoiraFormat {SETTINGS_KEY(u"UgoiraFormat"_s)}
     , m_preferredSites {SETTINGS_KEY(u"PreferredSites"_s)}
     , m_extraArguments {SETTINGS_KEY(u"ExtraArguments"_s)}
+    , m_maxActiveDownloads {SETTINGS_KEY(u"MaxActiveDownloads"_s)}
+    , m_maxActivePerSite {SETTINGS_KEY(u"MaxActivePerSite"_s)}
 {
 }
 
@@ -314,6 +316,8 @@ Download::GalleryDlOptions Download::GalleryDlEngine::options() const
     if (o.preferredSites.simplified() == OLD_DEFAULT_SITES.simplified())
         o.preferredSites.clear(); // migrate: the defaults are built in now
     o.extraArguments = m_extraArguments.get();
+    o.maxActiveDownloads = m_maxActiveDownloads.get(0);
+    o.maxActivePerSite = m_maxActivePerSite.get(1);
     return o;
 }
 
@@ -329,6 +333,8 @@ void Download::GalleryDlEngine::setOptions(const GalleryDlOptions &o)
     m_preferredSites = o.preferredSites;
     m_extraArguments = o.extraArguments;
     m_commandResolved = false;
+    m_maxActiveDownloads = o.maxActiveDownloads;
+    m_maxActivePerSite = o.maxActivePerSite;
 }
 
 Download::EngineType Download::GalleryDlEngine::type() const
@@ -555,4 +561,14 @@ QStringList Download::GalleryDlEngine::updateArguments() const
     // gallery-dl can only check for updates ("-U"); updating depends on how
     // it was installed.
     return {u"--update-check"_s};
+}
+
+int Download::GalleryDlEngine::maxActiveDownloads() const
+{
+    return m_maxActiveDownloads.get(0);
+}
+
+int Download::GalleryDlEngine::maxActivePerSite() const
+{
+    return m_maxActivePerSite.get(1);
 }

@@ -38,6 +38,8 @@ namespace Download
     // User options for gallery-dl (Options dialog, "gallery-dl" page).
     struct GalleryDlOptions
     {
+        int maxActiveDownloads = 0;   // downloads of this engine at once, 0 = only the global limit
+        int maxActivePerSite = 1;     // from one site at once, 0 = unlimited
         Path executable;          // empty = PATH (gallery-dl, or "python -m gallery_dl")
         QString filenameFormat;   // -f; empty = gallery-dl default
         bool useArchive = true;   // --download-archive: skip files downloaded before
@@ -71,6 +73,8 @@ namespace Download
         bool isFailedFileLine(const QString &line) const override;
         int autoRetryAttempts() const override;
         QStringList updateArguments() const override;
+        int maxActiveDownloads() const override;
+        int maxActivePerSite() const override;
 
         static QString defaultPreferredSites();
 
@@ -89,5 +93,7 @@ namespace Download
         SettingValue<QString> m_ugoiraFormat;
         SettingValue<QString> m_preferredSites;
         SettingValue<QString> m_extraArguments;
+        SettingValue<int> m_maxActiveDownloads;
+        SettingValue<int> m_maxActivePerSite;
     };
 }

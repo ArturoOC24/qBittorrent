@@ -86,6 +86,7 @@ private:
     // Queue and network (shared)
     QSpinBox *m_maxActiveSpin = nullptr;
     QSpinBox *m_maxPerSiteSpin = nullptr;
+    QSpinBox *m_engineMaxSpin = nullptr;
     QSpinBox *m_rateLimitSpin = nullptr;
     QSpinBox *m_fragmentsSpin = nullptr;
     QCheckBox *m_watchClipboard = nullptr;
