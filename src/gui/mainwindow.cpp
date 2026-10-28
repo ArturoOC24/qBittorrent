@@ -452,6 +452,15 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
             if (manager && manager->options().notifyOnCompletion && this->app()->desktopIntegration()->isNotificationsEnabled())
                 this->app()->desktopIntegration()->showNotification(tr("Download completed"), tr("'%1' has finished downloading.").arg(download->name()));
         });
+        connect(mediaManager, &Download::MediaDownloadManager::downloadFailed, this, [this](const Download::MediaDownload *download)
+        {
+            const auto *manager = Download::MediaDownloadManager::instance();
+            if (manager && manager->options().notifyOnCompletion && this->app()->desktopIntegration()->isNotificationsEnabled())
+            {
+                this->app()->desktopIntegration()->showNotification(tr("Download failed")
+                    , tr("'%1' could not be downloaded: %2").arg(download->name(), download->errorMessage()));
+            }
+        });
     }
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::onClipboardChanged);
     setAcceptDrops(true);
@@ -2561,7 +2570,12 @@ void MainWindow::addLinks(const QStringList &urlList, const bool interactive)
         app()->addTorrentManager()->addTorrent(url);
     }
 
-    if (duplicates > 0)
+    if ((duplicates > 0) && app()->desktopIntegration()->isNotificationsEnabled())
+    {
+        app()->desktopIntegration()->showNotification(tr("Duplicate downloads")
+            , tr("%n link(s) were already in the download list and were skipped.", nullptr, duplicates));
+    }
+    else if (duplicates > 0)
     {
         QMessageBox::information(this, tr("Add links")
             , tr("%n link(s) were already in the download list and were skipped.", nullptr, duplicates));

@@ -481,6 +481,11 @@ QStringList Session::expandCategory(const QString &category)
 #define BITTORRENT_KEY(name) u"BitTorrent/" name
 #define BITTORRENT_SESSION_KEY(name) BITTORRENT_KEY(u"Session/") name
 
+QString Session::duplicateTorrentReason()
+{
+    return SessionImpl::tr("The torrent is already in the transfer list (duplicate)");
+}
+
 SessionImpl::SessionImpl(QObject *parent)
     : Session(parent)
     , m_DHTBootstrapNodes(BITTORRENT_SESSION_KEY(u"DHTBootstrapNodes"_s), DEFAULT_DHT_BOOTSTRAP_NODES)
@@ -3177,6 +3182,13 @@ bool SessionImpl::addTorrent_impl(const TorrentDescriptor &torrentDescr, const A
                     LogMsg(tr("Detected an attempt to add a duplicate torrent. Existing torrent: \"%1\". Torrent infohash: %2. Result: %3")
                             .arg(torrent->name(), torrent->infoHash().toString(), msg));
                     emit duplicateTorrentDetected(infoHash, torrent, msg);
+                }
+                else if (alert->error == lt::errors::duplicate_torrent)
+                {
+                    // Same torrent still being added (e.g. its metadata is being downloaded).
+                    LogMsg(tr("Detected an attempt to add a duplicate torrent. Torrent infohash: %1. Result: %2")
+                            .arg(infoHash.toString(), msg));
+                    emit addTorrentFailed(infoHash, Session::duplicateTorrentReason());
                 }
                 else
                 {

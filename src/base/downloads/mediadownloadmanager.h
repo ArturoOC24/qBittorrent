@@ -137,6 +137,7 @@ namespace Download
         void downloadAboutToBeRemoved(Download::MediaDownload *download);
         void downloadUpdated(Download::MediaDownload *download);
         void downloadCompleted(Download::MediaDownload *download);
+        void downloadFailed(Download::MediaDownload *download);
         void queueChanged();
         void optionsChanged();
 

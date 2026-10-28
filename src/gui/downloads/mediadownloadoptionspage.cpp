@@ -167,7 +167,7 @@ MediaDownloadOptionsPage::MediaDownloadOptionsPage(QWidget *parent)
     network->addRow(tr("Concurrent fragments (yt-dlp):"), m_fragmentsSpin);
     m_watchClipboard = new QCheckBox(tr("Offer to download links copied to the clipboard"), this);
     network->addRow(m_watchClipboard);
-    m_notifyOnCompletion = new QCheckBox(tr("Show a notification when a download completes"), this);
+    m_notifyOnCompletion = new QCheckBox(tr("Show a notification when a download completes or fails"), this);
     network->addRow(m_notifyOnCompletion);
 
     // --- Cookies (shared)

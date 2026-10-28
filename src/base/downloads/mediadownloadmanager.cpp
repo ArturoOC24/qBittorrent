@@ -365,6 +365,8 @@ void Download::MediaDownloadManager::onDownloadFinished(MediaDownload *download)
     scheduleStore();
     if (download->state() == DownloadState::Completed)
         emit downloadCompleted(download);
+    else if (download->state() == DownloadState::Errored)
+        emit downloadFailed(download);
     startNextQueued();
 }
 

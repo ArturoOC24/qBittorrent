@@ -1027,8 +1027,22 @@ int Application::exec()
         connect(m_addTorrentManager, &AddTorrentManager::addTorrentFailed, this
                 , [this](const QString &source, const QString &reason)
         {
+            // A duplicate is not an error: say so.
+            if (reason == BitTorrent::Session::duplicateTorrentReason())
+            {
+                m_desktopIntegration->showNotification(tr("Duplicate torrent")
+                        , tr("'%1' is already in the transfer list.").arg(source));
+                return;
+            }
             m_desktopIntegration->showNotification(tr("Add torrent failed")
                     , tr("Couldn't add torrent '%1', reason: %2.").arg(source, reason));
+        });
+        connect(m_addTorrentManager, &AddTorrentManager::duplicateTorrentDetected, this
+                , [this]([[maybe_unused]] const QString &source, const BitTorrent::Torrent *torrent, const QString &message)
+        {
+            const QString name = torrent ? torrent->name() : source;
+            m_desktopIntegration->showNotification(tr("Duplicate torrent")
+                    , tr("'%1' is already in the transfer list. %2").arg(name, message));
         });
 
         disconnect(m_desktopIntegration, &DesktopIntegration::activationRequested, this, &Application::createStartupProgressDialog);

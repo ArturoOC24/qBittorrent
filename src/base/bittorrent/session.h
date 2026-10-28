@@ -141,6 +141,10 @@ namespace BitTorrent
         Q_DISABLE_COPY_MOVE(Session)
 
     public:
+        // Reason given by addTorrentFailed() when the torrent is a duplicate
+        // that could not be matched to an existing one yet (still being added).
+        static QString duplicateTorrentReason();
+
         static void initInstance();
         static void freeInstance();
         static Session *instance();
