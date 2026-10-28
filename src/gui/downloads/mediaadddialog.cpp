@@ -37,6 +37,7 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPixmap>
 #include <QProgressBar>
 #include <QPushButton>
@@ -461,14 +462,26 @@ void MediaAddDialog::accept()
         if (m_subfolderCheck->isChecked() && !m_result.title.isEmpty())
             params.savePath = params.savePath / Path(Utils::Fs::toValidFileName(m_result.title));
         params.selection = selectedFormat();
+        int skipped = 0;
         for (const int index : m_formatsTree->checkedIndexes())
         {
             const QJsonObject entry = m_result.entries.at(index).toObject();
             Download::AddDownloadParams entryParams = params;
             entryParams.url = entry.value(u"url"_s).toString();
             entryParams.info = {{u"title"_s, entry.value(u"title"_s).toString()}};
-            if (!entryParams.url.isEmpty())
-                manager->addDownload(entryParams);
+            if (entryParams.url.isEmpty())
+                continue;
+            if (manager->findDownload(entryParams.url))
+            {
+                ++skipped;
+                continue;
+            }
+            manager->addDownload(entryParams);
+        }
+        if (skipped > 0)
+        {
+            QMessageBox::information(parentWidget(), tr("Add media download")
+                , tr("%n video(s) of the playlist were already in the list and were not added again.", nullptr, skipped));
         }
         QDialog::accept();
         return;

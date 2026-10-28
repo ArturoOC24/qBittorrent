@@ -84,6 +84,8 @@ namespace Download
         static MediaDownloadManager *instance();
 
         QList<MediaDownload *> downloads() const;
+        // The download of the same link (see normalizedUrl()), if any.
+        MediaDownload *findDownload(const QString &url) const;
 
         // Creates, registers, persists and starts (or queues) a new download.
         MediaDownload *addDownload(const AddDownloadParams &params);

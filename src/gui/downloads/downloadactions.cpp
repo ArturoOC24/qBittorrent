@@ -28,7 +28,9 @@
 
 #include "downloadactions.h"
 
+#include <QMessageBox>
 #include <QPointer>
+#include <QPushButton>
 
 #include "base/bittorrent/session.h"
 #include "base/bittorrent/torrent.h"
@@ -37,6 +39,7 @@
 #include "base/preferences.h"
 #include "gui/deletionconfirmationdialog.h"
 #include "gui/utils.h"
+#include "downloadtext.h"
 
 namespace
 {
@@ -45,6 +48,14 @@ namespace
         Q_DECLARE_TR_FUNCTIONS(DownloadActions)
 
     public:
+        static QString duplicateTitle() { return tr("Link already added"); }
+        static QString duplicateText(const QString &name, const QString &engine, const QString &state)
+        {
+            return tr("This link is already in the %1 list:\n\n%2\n(%3)").arg(engine, name, state);
+        }
+        static QString addAgain() { return tr("Add again"); }
+        static QString resumeExisting() { return tr("Resume the existing one"); }
+
         static QString question(const int count, const QString &name)
         {
             return (count == 1)
@@ -136,4 +147,30 @@ void DownloadActions::remove(QWidget *parent, const QList<Download::MediaDownloa
         doRemove(dialog->isRemoveContentSelected());
     });
     dialog->open();
+}
+
+bool DownloadActions::confirmDuplicate(QWidget *parent, const QString &url)
+{
+    auto *manager = Download::MediaDownloadManager::instance();
+    Download::MediaDownload *existing = manager ? manager->findDownload(url) : nullptr;
+    if (!existing)
+        return true;
+
+    QMessageBox box {QMessageBox::Information, DownloadActionsText::duplicateTitle()
+        , DownloadActionsText::duplicateText(existing->name(), existing->engineName(), DownloadText::state(existing->state()))
+        , QMessageBox::NoButton, parent};
+    QPushButton *resumeButton = nullptr;
+    if (existing->canStart())
+        resumeButton = box.addButton(DownloadActionsText::resumeExisting(), QMessageBox::AcceptRole);
+    QPushButton *againButton = box.addButton(DownloadActionsText::addAgain(), QMessageBox::DestructiveRole);
+    QPushButton *cancelButton = box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(resumeButton ? resumeButton : cancelButton);
+    box.exec();
+
+    if (resumeButton && (box.clickedButton() == resumeButton))
+    {
+        manager->startDownload(existing);
+        return false;
+    }
+    return box.clickedButton() == againButton;
 }

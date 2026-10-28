@@ -47,6 +47,9 @@ namespace DownloadActions
     void stop(const QList<Download::MediaDownload *> &downloads);
     void openFolders(const QList<Download::MediaDownload *> &downloads);
     void openMainFiles(const QList<Download::MediaDownload *> &downloads);
+    // When `url` is already in the list, tells the user and asks what to do:
+    // returns true to add it again. Resumes the existing one if asked to.
+    bool confirmDuplicate(QWidget *parent, const QString &url);
     // Asks with the same dialog as the transfer list (when enabled in the
     // preferences), then removes the downloads and/or torrents.
     void remove(QWidget *parent, const QList<Download::MediaDownload *> &downloads

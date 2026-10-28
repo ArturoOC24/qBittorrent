@@ -217,6 +217,9 @@ void MediaDownloadsWidget::promptAddLink()
     if (!ok || url.isEmpty())
         return;
 
+    if (!DownloadActions::confirmDuplicate(this, url))
+        return;
+
     const auto *manager = Download::MediaDownloadManager::instance();
     if (manager && !manager->isEngineAvailable(m_engine))
     {

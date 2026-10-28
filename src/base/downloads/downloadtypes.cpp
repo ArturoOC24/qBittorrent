@@ -28,6 +28,9 @@
 
 #include "downloadtypes.h"
 
+#include <QUrl>
+#include <QUrlQuery>
+
 using namespace Qt::Literals::StringLiterals;
 
 QString Download::engineId(const EngineType engine)
@@ -85,4 +88,51 @@ Download::MediaDownloadParams Download::MediaDownloadParams::fromJson(const QJso
     params.requestedFormats = obj.value(u"requestedFormats"_s).toArray();
     params.availableFormats = obj.value(u"availableFormats"_s).toArray();
     return params;
+}
+
+QString Download::normalizedUrl(const QString &url)
+{
+    QUrl parsed {url.trimmed()};
+    if (!parsed.isValid() || parsed.host().isEmpty())
+        return url.trimmed();
+
+    QString host = parsed.host().toLower();
+    if (host.startsWith(u"www."))
+        host = host.mid(4);
+    if (host.startsWith(u"m."))
+        host = host.mid(2);
+    QString path = parsed.path();
+    while (path.endsWith(u'/'))
+        path.chop(1);
+    QUrlQuery query {parsed};
+
+    // YouTube: watch?v=ID, youtu.be/ID, shorts/ID, live/ID are one video.
+    if ((host == u"youtube.com") || (host == u"music.youtube.com") || (host == u"youtu.be"))
+    {
+        QString id;
+        if (host == u"youtu.be")
+            id = path.section(u'/', 1, 1);
+        else if (path == u"/watch")
+            id = query.queryItemValue(u"v"_s);
+        else if (path.startsWith(u"/shorts/") || path.startsWith(u"/live/") || path.startsWith(u"/embed/"))
+            id = path.section(u'/', 2, 2);
+        if (!id.isEmpty())
+            return u"youtube:"_s + id;
+        if (const QString list = query.queryItemValue(u"list"_s); !list.isEmpty() && (path == u"/playlist"))
+            return u"youtube-list:"_s + list;
+    }
+
+    // Drop parameters that only track where the link came from.
+    static const QStringList tracking {u"si"_s, u"feature"_s, u"fbclid"_s, u"gclid"_s, u"ref"_s, u"ref_src"_s, u"igshid"_s, u"t"_s};
+    QList<QPair<QString, QString>> items;
+    for (const auto &item : query.queryItems(QUrl::FullyDecoded))
+    {
+        if (!item.first.startsWith(u"utm_") && !tracking.contains(item.first))
+            items.append(item);
+    }
+    std::sort(items.begin(), items.end());
+    QUrlQuery cleaned;
+    cleaned.setQueryItems(items);
+    const QString queryText = cleaned.query(QUrl::FullyDecoded);
+    return host + path + (queryText.isEmpty() ? QString() : (u'?' + queryText));
 }

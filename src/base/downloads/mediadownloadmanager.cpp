@@ -133,6 +133,17 @@ QList<Download::MediaDownload *> Download::MediaDownloadManager::downloads() con
     return m_downloads;
 }
 
+Download::MediaDownload *Download::MediaDownloadManager::findDownload(const QString &url) const
+{
+    const QString key = normalizedUrl(url);
+    for (MediaDownload *download : m_downloads)
+    {
+        if (normalizedUrl(download->url()) == key)
+            return download;
+    }
+    return nullptr;
+}
+
 Download::Engine *Download::MediaDownloadManager::engine(const EngineType type) const
 {
     switch (type)

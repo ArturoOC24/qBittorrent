@@ -129,6 +129,7 @@
 #include "base/downloads/mediadownloadmanager.h"
 #include "downloads/alldownloadswidget.h"
 #include "downloads/cookiecapturedialog.h"
+#include "downloads/downloadactions.h"
 #include "downloads/downloaddetailspanel.h"
 #include "downloads/mediaadddialog.h"
 #include "downloads/mediadownloadswidget.h"
@@ -2514,12 +2515,25 @@ void MainWindow::downloadFromURLList(const QStringList &urlList)
 
 void MainWindow::addLinks(const QStringList &urlList, const bool interactive)
 {
+    int duplicates = 0;
     for (const QString &url : urlList)
     {
 #ifdef ENABLE_MEDIADL
         auto *mediaManager = Download::MediaDownloadManager::instance();
         if (mediaManager && isMediaLink(url))
         {
+            // Same link already in the list: ask (one link) or skip (batches).
+            if (mediaManager->findDownload(url))
+            {
+                if (!interactive)
+                {
+                    ++duplicates;
+                    continue;
+                }
+                if (!DownloadActions::confirmDuplicate(this, url))
+                    continue;
+            }
+
             const Download::EngineType engine = mediaManager->engineForUrl(url);
             if (mediaManager->isEngineAvailable(engine))
             {
@@ -2545,6 +2559,12 @@ void MainWindow::addLinks(const QStringList &urlList, const bool interactive)
         }
 #endif
         app()->addTorrentManager()->addTorrent(url);
+    }
+
+    if (duplicates > 0)
+    {
+        QMessageBox::information(this, tr("Add links")
+            , tr("%n link(s) were already in the download list and were skipped.", nullptr, duplicates));
     }
 }
 

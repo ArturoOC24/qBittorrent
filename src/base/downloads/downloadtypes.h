@@ -92,5 +92,9 @@ namespace Download
     };
 
     QString engineId(EngineType engine);
+    // A link reduced to what identifies the media, to spot duplicates:
+    // scheme, "www.", fragment, trailing slash and tracking parameters are
+    // ignored, and YouTube links of the same video map to the same key.
+    QString normalizedUrl(const QString &url);
     EngineType engineFromId(const QString &id);
 }
