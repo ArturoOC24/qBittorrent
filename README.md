@@ -56,7 +56,7 @@ The fork is developed and built on Windows with the MSVC toolchain.
 | -------------------- | ---------------------------------------------------------- |
 | Visual Studio        | 2022 Build Tools (MSVC v143) or newer                      |
 | CMake + Ninja        | CMake >= 3.x, Ninja                                         |
-| Qt                   | 6.8.3 (`msvc2022_64`)                                      |
+| Qt                   | 6.10 or newer (`msvc2022_64`)                              |
 | vcpkg                | with `boost`, `openssl`, `zlib` (x64-windows triplet)      |
 | libtorrent-rasterbar | 2.0.x, built and installed (e.g. to `C:\libtorrent`)       |
 
@@ -70,9 +70,9 @@ cmake -B build -S . -G Ninja ^
   -DCMAKE_BUILD_TYPE=Release ^
   -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake ^
   -DVCPKG_TARGET_TRIPLET=x64-windows ^
-  -DQt6_DIR=C:/Qt/6.8.3/msvc2022_64/lib/cmake/Qt6 ^
+  -DQt6_DIR=C:/Qt/6.10.3/msvc2022_64/lib/cmake/Qt6 ^
   -DLibtorrentRasterbar_DIR=C:/libtorrent/lib/cmake/LibtorrentRasterbar ^
-  "-DCMAKE_PREFIX_PATH=C:/libtorrent;C:/Qt/6.8.3/msvc2022_64"
+  "-DCMAKE_PREFIX_PATH=C:/libtorrent;C:/Qt/6.10.3/msvc2022_64"
 
 cmake --build build
 ```
@@ -80,7 +80,7 @@ cmake --build build
 To run the result, deploy the Qt runtime next to the executable:
 
 ```bat
-C:\Qt\6.8.3\msvc2022_64\bin\windeployqt.exe --release build\qbittorrent.exe
+C:\Qt\6.10.3\msvc2022_64\bin\windeployqt.exe --release build\qbittorrent.exe
 ```
 
 Then copy `libssl-3-x64.dll` (from vcpkg) and `torrent-rasterbar.dll` (from your
@@ -109,9 +109,9 @@ cmake -B build-min -S . -G Ninja -DCMAKE_BUILD_TYPE=Release ^
   -DRSS=OFF -DSEARCH=OFF -DWEBUI=OFF -DPLUGINS=OFF ^
   -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake ^
   -DVCPKG_TARGET_TRIPLET=x64-windows ^
-  -DQt6_DIR=C:/Qt/6.8.3/msvc2022_64/lib/cmake/Qt6 ^
+  -DQt6_DIR=C:/Qt/6.10.3/msvc2022_64/lib/cmake/Qt6 ^
   -DLibtorrentRasterbar_DIR=C:/libtorrent/lib/cmake/LibtorrentRasterbar ^
-  "-DCMAKE_PREFIX_PATH=C:/libtorrent;C:/Qt/6.8.3/msvc2022_64"
+  "-DCMAKE_PREFIX_PATH=C:/libtorrent;C:/Qt/6.10.3/msvc2022_64"
 
 cmake --build build-min
 ```
