@@ -29,7 +29,6 @@
 
 #include "torrentcontentitemdelegate.h"
 
-#include <QtVersionChecks>
 #include <QComboBox>
 #include <QModelIndex>
 #include <QPainter>

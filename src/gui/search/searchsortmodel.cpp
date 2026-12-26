@@ -43,9 +43,14 @@ void SearchSortModel::enableNameFilter(const bool enabled)
     if (m_isNameFilterEnabled == enabled)
         return;
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
     beginFilterChange();
     m_isNameFilterEnabled = enabled;
     endFilterChange(Direction::Rows);
+#else
+    m_isNameFilterEnabled = enabled;
+    invalidateRowsFilter();
+#endif
 }
 
 void SearchSortModel::setNameFilter(const QString &searchTerm)
@@ -53,6 +58,7 @@ void SearchSortModel::setNameFilter(const QString &searchTerm)
     if (m_searchTerm == searchTerm)
         return;
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
     beginFilterChange();
 
     m_searchTerm = searchTerm;
@@ -62,6 +68,15 @@ void SearchSortModel::setNameFilter(const QString &searchTerm)
         m_searchTermWords = searchTerm.split(u' ', Qt::SkipEmptyParts);
 
     endFilterChange(Direction::Rows);
+#else
+    m_searchTerm = searchTerm;
+    if ((searchTerm.length() > 2) && searchTerm.startsWith(u'"') && searchTerm.endsWith(u'"'))
+        m_searchTermWords = QStringList(m_searchTerm.sliced(1, (m_searchTerm.length() - 2)));
+    else
+        m_searchTermWords = searchTerm.split(u' ', Qt::SkipEmptyParts);
+
+    invalidateRowsFilter();
+#endif
 }
 
 void SearchSortModel::setSizeFilter(qint64 minSize, qint64 maxSize)
@@ -72,10 +87,16 @@ void SearchSortModel::setSizeFilter(qint64 minSize, qint64 maxSize)
     if ((m_minSize == minSize) && (m_maxSize == maxSize))
         return;
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
     beginFilterChange();
     m_minSize = minSize;
     m_maxSize = maxSize;
     endFilterChange(Direction::Rows);
+#else
+    m_minSize = minSize;
+    m_maxSize = maxSize;
+    invalidateRowsFilter();
+#endif
 }
 
 void SearchSortModel::setSeedsFilter(int minSeeds, int maxSeeds)
@@ -86,10 +107,16 @@ void SearchSortModel::setSeedsFilter(int minSeeds, int maxSeeds)
     if ((m_minSeeds == minSeeds) && (m_maxSeeds == maxSeeds))
         return;
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
     beginFilterChange();
     m_minSeeds = minSeeds;
     m_maxSeeds = maxSeeds;
     endFilterChange(Direction::Rows);
+#else
+    m_minSeeds = minSeeds;
+    m_maxSeeds = maxSeeds;
+    invalidateRowsFilter();
+#endif
 }
 
 void SearchSortModel::setLeechesFilter(int minLeeches, int maxLeeches)
@@ -100,10 +127,16 @@ void SearchSortModel::setLeechesFilter(int minLeeches, int maxLeeches)
     if ((m_minLeeches == minLeeches) && (m_maxLeeches == maxLeeches))
         return;
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
     beginFilterChange();
     m_minLeeches = minLeeches;
     m_maxLeeches = maxLeeches;
     endFilterChange(Direction::Rows);
+#else
+    m_minLeeches = minLeeches;
+    m_maxLeeches = maxLeeches;
+    invalidateRowsFilter();
+#endif
 }
 
 bool SearchSortModel::isNameFilterEnabled() const

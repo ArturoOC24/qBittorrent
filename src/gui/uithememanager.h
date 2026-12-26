@@ -31,6 +31,7 @@
 #pragma once
 
 #include <QtSystemDetection>
+#include <QtVersionChecks>
 #include <QColor>
 #include <QHash>
 #include <QIcon>
