@@ -29,6 +29,7 @@
 
 #include "guiaddtorrentmanager.h"
 
+#include <QPointer>
 #include <QScreen>
 
 #include "base/bittorrent/session.h"
@@ -50,11 +51,12 @@ namespace
         // (or, if the dialog is larger than the current screen, at least make sure that
         // the upper/left coordinates of the dialog are inside it).
 
-        QRect dialogGeometry = dialog->geometry();
-
-        dialogGeometry.moveCenter(parentWindow->geometry().center());
-
         const QRect screenGeometry = parentWindow->screen()->availableGeometry();
+        const QRect parentGeometry = (parentWindow->isMaximized() || parentWindow->isFullScreen())
+                ? screenGeometry : parentWindow->geometry();
+
+        QRect dialogGeometry = dialog->geometry();
+        dialogGeometry.moveCenter(parentGeometry.center());
 
         QPoint delta = screenGeometry.bottomRight() - dialogGeometry.bottomRight();
         if (delta.x() > 0)
@@ -208,7 +210,7 @@ bool GUIAddTorrentManager::processTorrent(const QString &source
     }
 
     // Prevent showing the dialog if download is already present
-    if (BitTorrent::Torrent *torrent = btSession()->findTorrent(infoHash))
+    if (const QPointer<BitTorrent::Torrent> torrent = btSession()->findTorrent(infoHash))
     {
         if (Preferences::instance()->confirmMergeTrackers())
         {
@@ -225,7 +227,7 @@ bool GUIAddTorrentManager::processTorrent(const QString &source
                 // We cannot merge trackers for private torrent but we still notify user
                 // about duplicate torrent if confirmation dialog is enabled.
                 RaisedMessageBox::warning(app()->mainWindow(), dialogCaption
-                        , tr("Trackers cannot be merged because it is a private torrent."));
+                        , tr("Torrent '%1' is already in the transfer list. Trackers cannot be merged because it is a private torrent.").arg(torrent->name()));
             }
             else
             {
@@ -233,7 +235,8 @@ bool GUIAddTorrentManager::processTorrent(const QString &source
                 const QMessageBox::StandardButton btn = RaisedMessageBox::question(app()->mainWindow(), dialogCaption
                         , tr("Torrent '%1' is already in the transfer list. Do you want to merge trackers from new source?").arg(torrent->name())
                         , (QMessageBox::Yes | QMessageBox::No), (mergeTrackers ? QMessageBox::Yes : QMessageBox::No));
-                if (btn == QMessageBox::Yes)
+                // The torrent may have been removed while the dialog was open
+                if ((btn == QMessageBox::Yes) && torrent)
                 {
                     torrent->addTrackers(torrentDescr.trackers());
                     torrent->addUrlSeeds(torrentDescr.urlSeeds());

@@ -97,6 +97,20 @@ namespace
         return entry;
     }
 
+    bool isScrapeSupported(const QString &trackerURL)
+    {
+        const QUrl url {trackerURL};
+        const QString scheme = url.scheme();
+        if (scheme == u"udp")
+            return true;
+
+        // libtorrent doesn't support webtorrent scraping
+        if ((scheme != u"http") && (scheme != u"https"))
+            return false;
+
+        return url.path().contains(u"announce");
+    }
+
     QString toString(const lt::tcp::endpoint &ltTCPEndpoint)
     {
         static QCache<lt::tcp::endpoint, QString> cache;
@@ -109,7 +123,7 @@ namespace
         return endpointName;
     }
 
-    void updateTrackerEntryStatus(TrackerEntryStatus &trackerEntryStatus, const lt::announce_entry &nativeEntry
+    bool updateTrackerEntryStatus(TrackerEntryStatus &trackerEntryStatus, const lt::announce_entry &nativeEntry
             , const QSet<int> &btProtocols, const QHash<lt::tcp::endpoint, QMap<int, int>> &updateInfo)
     {
         Q_ASSERT(trackerEntryStatus.url == QString::fromStdString(nativeEntry.url));
@@ -118,6 +132,7 @@ namespace
 
         const auto numEndpoints = static_cast<qsizetype>(nativeEntry.endpoints.size()) * btProtocols.size();
 
+        bool hasAnnounceReply = false;
         int numUpdating = 0;
         int numWorking = 0;
         int numNotWorking = 0;
@@ -149,6 +164,13 @@ namespace
                 trackerEndpointStatus.numDownloaded = ltAnnounceInfo.scrape_downloaded;
                 trackerEndpointStatus.nextAnnounceTime = ltAnnounceInfo.next_announce;
                 trackerEndpointStatus.minAnnounceTime = ltAnnounceInfo.min_announce;
+
+                if (endpointUpdateInfo.contains(protocolVersion))
+                {
+                    hasAnnounceReply = true;
+                    if ((trackerEndpointStatus.numSeeds < 0) || (trackerEndpointStatus.numLeeches < 0))
+                        trackerEntryStatus.needScraping = isScrapeSupported(trackerEntryStatus.url);
+                }
 
                 if (ltAnnounceInfo.updating)
                 {
@@ -284,6 +306,8 @@ namespace
                 }
             }
         }
+
+        return hasAnnounceReply;
     }
 
     template <typename Vector>
@@ -953,13 +977,10 @@ QString TorrentImpl::category() const
 
 bool TorrentImpl::belongsToCategory(const QString &category) const
 {
-    if (m_category.isEmpty())
-        return category.isEmpty();
+    if (const qsizetype testLength = category.size(); testLength < m_category.size())
+        return (m_category.at(testLength) == u'/') && m_category.startsWith(category);
 
-    if (m_category == category)
-        return true;
-
-    return m_category.startsWith(category + u'/');
+    return (m_category == category);
 }
 
 TagSet TorrentImpl::tags() const
@@ -1713,7 +1734,12 @@ void TorrentImpl::forceRecheck()
     if (!hasMetadata())
         return;
 
+    const lt::queue_position_t queuePos = m_nativeHandle.queue_position();
+
     m_nativeHandle.force_recheck();
+
+    if (queuePos >= lt::queue_position_t(0))
+        m_nativeHandle.queue_position_set(queuePos);
 
     // We have to force update the cached state, otherwise someone will be able to get
     // an incorrect one during the interval until the cached state is updated in a regular way.
@@ -1838,10 +1864,33 @@ TrackerEntryStatus TorrentImpl::updateTrackerEntryStatus(const lt::announce_entr
     const QSet<int> btProtocols {1};
 #endif
 
-    ::updateTrackerEntryStatus(*it, announceEntry, btProtocols, updateInfo);
+    const bool hasAnnounceReply = ::updateTrackerEntryStatus(*it, announceEntry, btProtocols, updateInfo);
     m_announceStatus.reset();
 
+    if (hasAnnounceReply && it->needScraping)
+        scrapeTracker(announceEntry.url);
+
     return *it;
+}
+
+void TorrentImpl::scrapeTracker(const std::string &trackerURL)
+{
+    // scraping by URL is only supported in libtorrent 2.1+
+#if LIBTORRENT_VERSION_NUM >= 20100
+    m_nativeHandle.scrape_tracker(trackerURL);
+#else
+    m_session->invokeAsync([nativeHandle = m_nativeHandle, trackerURL]
+    {
+        try
+        {
+            const std::vector<lt::announce_entry> nativeTrackers = nativeHandle.trackers();
+            const auto nativeTrackerIter = std::ranges::find(nativeTrackers, trackerURL, &lt::announce_entry::url);
+            if (nativeTrackerIter != nativeTrackers.end())
+                nativeHandle.scrape_tracker(static_cast<int>(std::distance(nativeTrackers.begin(), nativeTrackerIter)));
+        }
+        catch (const std::exception &) {}
+    });
+#endif
 }
 
 void TorrentImpl::resetTrackerEntryStatuses()
@@ -1850,10 +1899,12 @@ void TorrentImpl::resetTrackerEntryStatuses()
     {
         const QString tempUrl = status.url;
         const int tempTier = status.tier;
+        const bool tempNeedScraping = status.needScraping;
 
         status.clear();
         status.url = tempUrl;
         status.tier = tempTier;
+        status.needScraping = tempNeedScraping;
     }
 
     m_announceStatus = TorrentAnnounceStatusFlag::HasNoProblem;
@@ -2234,6 +2285,7 @@ void TorrentImpl::handleSaveResumeData(lt::add_torrent_params params)
         Q_ASSERT(m_indexMap.isEmpty());
 
         const auto isSeedMode = static_cast<bool>(m_ltAddTorrentParams.flags & lt::torrent_flags::seed_mode);
+        const bool needApplyContentLayout = m_ltAddTorrentParams.renamed_files.empty();
         m_ltAddTorrentParams = std::move(params);
         if (isSeedMode)
             m_ltAddTorrentParams.flags |= lt::torrent_flags::seed_mode;
@@ -2247,8 +2299,19 @@ void TorrentImpl::handleSaveResumeData(lt::add_torrent_params params)
         const auto metadata = TorrentInfo(*m_ltAddTorrentParams.ti);
 
         const auto &renamedFiles = m_ltAddTorrentParams.renamed_files;
+        const auto nativeIndexes = metadata.nativeIndexes();
         PathList filePaths = metadata.filePaths();
-        if (renamedFiles.empty() && (m_contentLayout != TorrentContentLayout::Original))
+        m_indexMap.reserve(filePaths.size());
+        for (qsizetype i = 0; i < filePaths.size(); ++i)
+        {
+            const auto nativeIndex = nativeIndexes.at(i);
+            m_indexMap[nativeIndex] = i;
+
+            if (const auto it = renamedFiles.find(nativeIndex); it != renamedFiles.cend())
+                filePaths[i] = Path(it->second);
+        }
+
+        if (needApplyContentLayout && (m_contentLayout != TorrentContentLayout::Original))
         {
             const Path originalRootFolder = Path::findRootFolder(filePaths);
             const auto originalContentLayout = (originalRootFolder.isEmpty()
@@ -2260,17 +2323,6 @@ void TorrentImpl::handleSaveResumeData(lt::add_torrent_params params)
                 else
                     Path::addRootFolder(filePaths, filePaths.at(0).removedExtension());
             }
-        }
-
-        const auto nativeIndexes = metadata.nativeIndexes();
-        m_indexMap.reserve(filePaths.size());
-        for (qsizetype i = 0; i < filePaths.size(); ++i)
-        {
-            const auto nativeIndex = nativeIndexes.at(i);
-            m_indexMap[nativeIndex] = i;
-
-            if (const auto it = renamedFiles.find(nativeIndex); it != renamedFiles.cend())
-                filePaths[i] = Path(it->second);
         }
 
         m_session->findIncompleteFiles(savePath(), downloadPath(), filePaths).then(this
@@ -2864,7 +2916,7 @@ QString TorrentImpl::createMagnetURI() const
 nonstd::expected<lt::entry, QString> TorrentImpl::exportTorrent() const
 {
     if (!hasMetadata())
-        return nonstd::make_unexpected(tr("Missing metadata"));
+        return nonstd::unexpected(tr("Missing metadata"));
 
     try
     {
@@ -2875,9 +2927,9 @@ nonstd::expected<lt::entry, QString> TorrentImpl::exportTorrent() const
     catch (const lt::system_error &err)
     {
 #if LIBTORRENT_VERSION_NUM >= 20100
-        return nonstd::make_unexpected(QString::fromStdString(err.what()));
+        return nonstd::unexpected(QString::fromStdString(err.what()));
 #else
-        return nonstd::make_unexpected(QString::fromLocal8Bit(err.what()));
+        return nonstd::unexpected(QString::fromLocal8Bit(err.what()));
 #endif
     }
 }
@@ -2886,7 +2938,7 @@ nonstd::expected<QByteArray, QString> TorrentImpl::exportToBuffer() const
 {
     const nonstd::expected<lt::entry, QString> preparationResult = exportTorrent();
     if (!preparationResult)
-        return nonstd::make_unexpected(preparationResult.error());
+        return nonstd::unexpected(preparationResult.error());
 
     // usually torrent size should be smaller than 1 MB,
     // however there are >100 MB v2/hybrid torrent files out in the wild
@@ -2900,11 +2952,11 @@ nonstd::expected<void, QString> TorrentImpl::exportToFile(const Path &path) cons
 {
     const nonstd::expected<lt::entry, QString> preparationResult = exportTorrent();
     if (!preparationResult)
-        return nonstd::make_unexpected(preparationResult.error());
+        return nonstd::unexpected(preparationResult.error());
 
     const nonstd::expected<void, QString> saveResult = Utils::IO::saveToFile(path, preparationResult.value());
     if (!saveResult)
-        return nonstd::make_unexpected(saveResult.error());
+        return nonstd::unexpected(saveResult.error());
 
     return {};
 }
@@ -2950,6 +3002,9 @@ QFuture<QList<QUrl>> TorrentImpl::fetchURLSeeds() const
 
 QFuture<QList<int>> TorrentImpl::fetchPieceAvailability() const
 {
+    if (!hasMetadata())
+        return QtFuture::makeReadyValueFuture(QList<int>());
+
     return invokeAsync([nativeHandle = m_nativeHandle]() -> QList<int>
     {
         try
@@ -2966,6 +3021,9 @@ QFuture<QList<int>> TorrentImpl::fetchPieceAvailability() const
 
 QFuture<QBitArray> TorrentImpl::fetchDownloadingPieces() const
 {
+    if (!hasMetadata())
+        return QtFuture::makeReadyValueFuture(QBitArray());
+
     return invokeAsync([nativeHandle = m_nativeHandle, torrentInfo = m_torrentInfo]() -> QBitArray
     {
         try
@@ -2990,11 +3048,11 @@ QFuture<QBitArray> TorrentImpl::fetchDownloadingPieces() const
 
 QFuture<QList<qreal>> TorrentImpl::fetchAvailableFileFractions() const
 {
+    if (!hasMetadata())
+        return QtFuture::makeReadyValueFuture(QList<qreal>());
+
     return invokeAsync([nativeHandle = m_nativeHandle, torrentInfo = m_torrentInfo]() -> QList<qreal>
     {
-        if (!torrentInfo.isValid() || (torrentInfo.filesCount() <= 0))
-            return {};
-
         try
         {
             std::vector<int> piecesAvailability;

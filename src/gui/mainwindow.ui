@@ -92,7 +92,6 @@
     </property>
     <addaction name="actionOpen"/>
     <addaction name="actionDownloadFromURL"/>
-    <addaction name="actionCloseWindow"/>
     <addaction name="separator"/>
     <addaction name="actionExit"/>
    </widget>
@@ -139,7 +138,7 @@
    </widget>
    <widget class="QMenu" name="menuPlugins">
     <property name="title">
-     <string>Plugins</string>
+     <string>&amp;Plugins</string>
     </property>
     <addaction name="actionManagePlugins"/>
     <addaction name="separator"/>
@@ -614,11 +613,6 @@
    </property>
    <property name="text">
     <string>Critical Messages</string>
-   </property>
-  </action>
-  <action name="actionCloseWindow">
-   <property name="text">
-    <string>Close Window</string>
    </property>
   </action>
   <action name="actionOpenDestinationFolder">

@@ -80,9 +80,7 @@ void UIThemeManager::initInstance()
 
 UIThemeManager::UIThemeManager()
     : m_useCustomTheme {Preferences::instance()->useCustomUITheme()}
-#ifdef QBT_HAS_COLORSCHEME_OPTION
     , m_colorSchemeSetting {u"Appearance/ColorScheme"_s}
-#endif
     , m_trayIconStyleSetting {u"Appearance/TrayIconStyle"_s}
 #if (defined(Q_OS_UNIX) && !defined(Q_OS_MACOS))
     , m_useSystemIcons {Preferences::instance()->useSystemIcons()}
@@ -98,9 +96,7 @@ UIThemeManager::UIThemeManager()
             LogMsg(tr("Set app style failed. Unknown style: \"%1\"").arg(styleName), Log::WARNING);
     }
 
-#ifdef QBT_HAS_COLORSCHEME_OPTION
     applyColorScheme();
-#endif
 
     connect(QApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &UIThemeManager::onColorSchemeChanged);
 
@@ -138,7 +134,6 @@ UIThemeManager *UIThemeManager::instance()
     return m_instance;
 }
 
-#ifdef QBT_HAS_COLORSCHEME_OPTION
 ColorScheme UIThemeManager::colorScheme() const
 {
     // Modern UI fork: default to the dark color scheme so the dark stylesheet
@@ -171,7 +166,6 @@ void UIThemeManager::applyColorScheme() const
         break;
     }
 }
-#endif
 
 TrayIconStyle UIThemeManager::trayIconStyle() const
 {

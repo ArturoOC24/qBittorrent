@@ -37,6 +37,7 @@
 #include <libtorrent/fwd.hpp>
 #include <libtorrent/portmap.hpp>
 #include <libtorrent/torrent_handle.hpp>
+#include <libtorrent/version.hpp>
 
 #include <QtContainerFwd>
 #include <QElapsedTimer>
@@ -57,6 +58,10 @@
 #include "session.h"
 #include "sessionstatus.h"
 #include "torrentinfo.h"
+
+#if LIBTORRENT_VERSION_NUM >= 20012
+#define QBT_HAS_NATPMP_GATEWAY_SUPPORT
+#endif
 
 class QString;
 class QTimer;
@@ -131,8 +136,8 @@ namespace BitTorrent
             int readJobs = -1;
             int hashJobs = -1;
             int queuedDiskJobs = -1;
-            int diskJobTime = -1;
-            int requestLatency = -1;
+            int diskJobTime = -1;  // microseconds
+            int requestLatency = -1;  // microseconds
         } disk;
 
         struct
@@ -439,6 +444,8 @@ namespace BitTorrent
         void setExcludedFileNamesEnabled(bool enabled) override;
         QStringList excludedFileNames() const override;
         void setExcludedFileNames(const QStringList &excludedFileNames) override;
+        bool isExcludeFilesWithoutExtensionEnabled() const override;
+        void setExcludeFilesWithoutExtensionEnabled(bool enabled) override;
         void applyFilenameFilter(const PathList &files, QList<BitTorrent::DownloadPriority> &priorities) override;
         QStringList bannedIPs() const override;
         void setBannedIPs(const QStringList &newList) override;
@@ -519,7 +526,11 @@ namespace BitTorrent
 
         void enablePortMapping();
         void disablePortMapping();
+#ifdef QBT_HAS_NATPMP_GATEWAY_SUPPORT
+        void setNATPMPGateway(const QString &gateway);
+#endif
         void addMappedPorts(const QSet<quint16> &ports);
+        void doAddMappedPorts(const QSet<quint16> &ports);
         void removeMappedPorts(const QSet<quint16> &ports);
 
         template <typename Func>
@@ -656,7 +667,9 @@ namespace BitTorrent
         void removeTorrentsQueue();
 
         void populateAdditionalTrackersFromURL();
+        void addTrackersFromURL(lt::add_torrent_params &ltAddTorrentParams) const;
 
+        void postTorrentUpdates();
         void fetchPendingAlerts(lt::time_duration time = lt::time_duration::zero());
         void endAlertSequence(int alertType, qsizetype alertCount);
 
@@ -807,6 +820,7 @@ namespace BitTorrent
         CachedSettingValue<int> m_maxOutstandingBlockRequests;
         CachedSettingValue<bool> m_isExcludedFileNamesEnabled;
         CachedSettingValue<QStringList> m_excludedFileNames;
+        CachedSettingValue<bool> m_isExcludeFilesWithoutExtensionEnabled;
         CachedSettingValue<QStringList> m_bannedIPs;
         CachedSettingValue<ResumeDataStorageType> m_resumeDataStorageType;
         CachedSettingValue<bool> m_isMergeTrackersEnabled;

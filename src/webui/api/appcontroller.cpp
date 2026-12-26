@@ -114,7 +114,7 @@ void AppController::buildInfoAction()
 
     const QJsonObject versions =
     {
-        {u"qt"_s, QStringLiteral(QT_VERSION_STR)},
+        {u"qt"_s, Utils::Misc::qtVersionString()},
         {u"libtorrent"_s, Utils::Misc::libtorrentVersionString()},
         {u"boost"_s, Utils::Misc::boostVersionString()},
         {u"openssl"_s, Utils::Misc::opensslVersionString()},
@@ -223,6 +223,7 @@ void AppController::preferencesAction()
     // Excluded file names
     data[u"excluded_file_names_enabled"_s] = session->isExcludedFileNamesEnabled();
     data[u"excluded_file_names"_s] = session->excludedFileNames().join(u'\n');
+    data[u"exclude_files_without_extension"_s] = session->isExcludeFilesWithoutExtensionEnabled();
 
     // Email notification upon download completion
     data[u"mail_notification_enabled"_s] = pref->isMailNotificationEnabled();
@@ -232,7 +233,6 @@ void AppController::preferencesAction()
     data[u"mail_notification_encryption_type"_s] = Utils::String::fromEnum(pref->getMailNotificationSMTPEncryptionType());
     data[u"mail_notification_auth_enabled"_s] = pref->getMailNotificationSMTPAuth();
     data[u"mail_notification_username"_s] = pref->getMailNotificationSMTPUsername();
-    data[u"mail_notification_password"_s] = pref->getMailNotificationSMTPPassword();
     // Run an external program on torrent added
     data[u"autorun_on_torrent_added_enabled"_s] = pref->isAutoRunOnTorrentAddedEnabled();
     data[u"autorun_on_torrent_added_program"_s] = pref->getAutoRunOnTorrentAddedProgram();
@@ -274,7 +274,6 @@ void AppController::preferencesAction()
     data[u"proxy_port"_s] = proxyConf.port;
     data[u"proxy_auth_enabled"_s] = proxyConf.authEnabled;
     data[u"proxy_username"_s] = proxyConf.username;
-    data[u"proxy_password"_s] = proxyConf.password;
     data[u"proxy_hostname_lookup"_s] = proxyConf.hostnameLookupEnabled;
 
     data[u"proxy_bittorrent"_s] = pref->useProxyForBT();
@@ -384,7 +383,6 @@ void AppController::preferencesAction()
     data[u"dyndns_enabled"_s] = pref->isDynDNSEnabled();
     data[u"dyndns_service"_s] = static_cast<int>(pref->getDynDNSService());
     data[u"dyndns_username"_s] = pref->getDynDNSUsername();
-    data[u"dyndns_password"_s] = pref->getDynDNSPassword();
     data[u"dyndns_domain"_s] = pref->getDynDomainName();
 
     // RSS settings
@@ -456,6 +454,8 @@ void AppController::preferencesAction()
     data[u"bdecode_depth_limit"_s] = pref->getBdecodeDepthLimit();
     // Bdecode token limit
     data[u"bdecode_token_limit"_s] = pref->getBdecodeTokenLimit();
+    // Maximum directory depth when loading torrents
+    data[u"load_torrent_max_directory_depth"_s] = pref->getLoadTorrentMaxDirectoryDepth();
     // Async IO threads
     data[u"async_io_threads"_s] = session->asyncIOThreads();
     // Hashing threads
@@ -498,6 +498,8 @@ void AppController::preferencesAction()
     // Outgoing ports
     data[u"outgoing_ports_min"_s] = session->outgoingPortsMin();
     data[u"outgoing_ports_max"_s] = session->outgoingPortsMax();
+    // Override default NAT-PMP gateway
+    data[u"natpmp_gateway"_s] = Net::PortForwarder::instance()->NATPMPGateway();
     // UPnP lease duration
     data[u"upnp_lease_duration"_s] = session->UPnPLeaseDuration();
     // Type of service
@@ -708,6 +710,8 @@ void AppController::setPreferencesAction()
         session->setExcludedFileNamesEnabled(it.value().toBool());
     if (hasKey(u"excluded_file_names"_s))
         session->setExcludedFileNames(it.value().toString().split(u'\n'));
+    if (hasKey(u"exclude_files_without_extension"_s))
+        session->setExcludeFilesWithoutExtensionEnabled(it.value().toBool());
 
     // Email notification upon download completion
     if (hasKey(u"mail_notification_enabled"_s))
@@ -1142,6 +1146,9 @@ void AppController::setPreferencesAction()
     // Bdecode token limit
     if (hasKey(u"bdecode_token_limit"_s))
         pref->setBdecodeTokenLimit(it.value().toInt());
+    // Maximum directory depth when loading torrents
+    if (hasKey(u"load_torrent_max_directory_depth"_s))
+        pref->setLoadTorrentMaxDirectoryDepth(it.value().toInt());
     // Async IO threads
     if (hasKey(u"async_io_threads"_s))
         session->setAsyncIOThreads(it.value().toInt());
@@ -1207,6 +1214,9 @@ void AppController::setPreferencesAction()
         session->setOutgoingPortsMin(it.value().toInt());
     if (hasKey(u"outgoing_ports_max"_s))
         session->setOutgoingPortsMax(it.value().toInt());
+    // Override default NAT-PMP gateway
+    if (hasKey(u"natpmp_gateway"_s))
+        Net::PortForwarder::instance()->setNATPMPGateway(it.value().toString());
     // UPnP lease duration
     if (hasKey(u"upnp_lease_duration"_s))
         session->setUPnPLeaseDuration(it.value().toInt());
@@ -1304,11 +1314,13 @@ void AppController::getDirectoryContentAction()
     if (dirPath.isEmpty() || dirPath.startsWith(u':'))
         throw APIError(APIErrorType::BadParams, tr("Invalid directory path"));
 
-    const QDir dir {dirPath};
-    if (!dir.isAbsolute())
+    const QFileInfo dirInfo {dirPath};
+    if (!dirInfo.isAbsolute())
         throw APIError(APIErrorType::BadParams, tr("Invalid directory path"));
-    if (!dir.exists())
+    if (!dirInfo.isDir())
         throw APIError(APIErrorType::NotFound, tr("Directory does not exist"));
+    if (!dirInfo.isReadable())
+        throw APIError(APIErrorType::AccessDenied, tr("Directory is not readable"));
 
     const QString visibility = params().value(u"mode"_s, u"all"_s);
 
